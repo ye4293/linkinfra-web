@@ -5,6 +5,7 @@ import GoogleProvider from 'next-auth/providers/google';
 import { cookies } from 'next/headers';
 import { Account, Session, User as NextAuthUser } from 'next-auth';
 import { AFF_COOKIE_NAME, sanitizeAffCode } from '@/lib/aff-code';
+import { resolveOAuthLoginPayload } from '@/lib/oauth-login-payload';
 import { getOAuthProviderConfig } from '@/lib/oauth-provider-config';
 
 /**
@@ -247,9 +248,14 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
           console.log('-----github user****', user);
           // 可以在这里添加任何额外的逻辑，例如记录用户信息或进行其他验证
           // console.log('GitHub login successful:', user);
-          const params = {
-            ...user
-          };
+          // 不能把 user 原样发出去当身份：user.id 是 next-auth 每次登录随机生成
+          // 的，GitHub 的账号 ID 在 account.providerAccountId 里。请求体的组装
+          // 见 lib/oauth-login-payload.ts。
+          const params = await resolveOAuthLoginPayload({
+            user,
+            account,
+            profile
+          });
           const res = await fetch(withAffCode('/api/github/login'), {
             method: 'POST',
             body: JSON.stringify(params),
@@ -307,9 +313,12 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
         if (account?.provider === 'google') {
           console.log('-----google user****', user);
 
-          const params = {
-            ...user
-          };
+          // 理由同上面的 GitHub 分支
+          const params = await resolveOAuthLoginPayload({
+            user,
+            account,
+            profile
+          });
           const res = await fetch(withAffCode('/api/google/login'), {
             method: 'POST',
             body: JSON.stringify(params),

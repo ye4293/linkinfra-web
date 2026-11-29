@@ -16,6 +16,7 @@
     "test:playground": "node --test scripts/test-playground.cjs",
     "test:provider-routing": "node --test scripts/test-provider-routing.cjs",
     "test:channel-ratios": "node --test scripts/test-channel-ratios.cjs",
+    "test:oauth-login": "node --test scripts/test-oauth-login.cjs",
     "format": "prettier . --write",
     "prepare": "husky"
   },
