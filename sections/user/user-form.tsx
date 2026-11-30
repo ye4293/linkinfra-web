@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -63,6 +64,19 @@ function dollarsToQuota(dollars: number): number {
   return Math.round(dollars * getQuotaPerUnit());
 }
 
+/** 后端的约定：-1 表示没有给这个账号单独设置席位，按它的等级取。 */
+const SEATS_FOLLOW_TIER = -1;
+const SEATS_MAX = 500;
+
+/** 席位输入框的内容换成要提交的值；不合法时返回 null。 */
+function parseSeatsInput(value: string | undefined): number | null {
+  const text = (value ?? '').trim();
+  if (text === '') return SEATS_FOLLOW_TIER;
+  if (!/^\d{1,3}$/.test(text)) return null;
+  const seats = Number(text);
+  return seats <= SEATS_MAX ? seats : null;
+}
+
 const formSchema = z.object({
   username: z.string().min(1, {
     message: 'Username is required.'
@@ -74,12 +88,19 @@ const formSchema = z.object({
   github_id: z.string().optional(),
   google_id: z.string().optional(),
   email: z.string().optional(),
-  channel_ratios: z.record(z.string(), z.number()).optional()
+  channel_ratios: z.record(z.string(), z.number()).optional(),
+  // 团队成员席位。输入框里是文本：留空表示按等级取，否则是 0 到 500 的整数。
+  sub_user_seats: z
+    .string()
+    .optional()
+    .refine((value) => parseSeatsInput(value) !== null, {
+      message: 'Enter a whole number from 0 to 500, or leave it empty.'
+    })
 });
 
 type FormValues = z.infer<typeof formSchema>;
 
-interface ParamsOption extends Partial<UserSelf> {
+interface ParamsOption extends Omit<Partial<UserSelf>, 'sub_user_seats'> {
   group?: string;
   quota?: number;
   password?: string;
@@ -87,6 +108,7 @@ interface ParamsOption extends Partial<UserSelf> {
   google_id?: string;
   email?: string;
   channel_ratios?: string;
+  sub_user_seats?: number | string;
 }
 
 export default function UserForm() {
@@ -113,7 +135,8 @@ export default function UserForm() {
       github_id: '',
       google_id: '',
       email: '',
-      channel_ratios: {}
+      channel_ratios: {},
+      sub_user_seats: ''
     }
   });
 
@@ -143,7 +166,13 @@ export default function UserForm() {
             github_id: data.github_id || '',
             google_id: data.google_id || '',
             email: data.email || '',
-            channel_ratios: parseChannelRatios(data.channel_ratios)
+            channel_ratios: parseChannelRatios(data.channel_ratios),
+            // -1（按等级）和旧版本后端没有这个字段的情况都显示为空
+            sub_user_seats:
+              typeof data.sub_user_seats === 'number' &&
+              data.sub_user_seats >= 0
+                ? String(data.sub_user_seats)
+                : ''
           };
           form.reset(formData, {
             keepDefaultValues: false
@@ -196,6 +225,13 @@ export default function UserForm() {
     );
   }
 
+  // 团队成员（后端叫子用户）：等级和渠道折扣跟随主账号，自己不能有席位。
+  const ownerId = Number(userData?.parent_id) > 0 ? userData?.parent_id : 0;
+  const isMember = !!ownerId;
+  // 席位只对主账号有意义；旧版本的后端不返回这个字段，这时不显示输入框
+  const seatsEditable =
+    !isCreate && !isMember && typeof userData?.sub_user_seats === 'number';
+
   const handleAdjustBalance = () => {
     const amount = parseFloat(adjustAmount);
     if (isNaN(amount) || amount === 0) {
@@ -228,6 +264,24 @@ export default function UserForm() {
       channel_ratios: serializeChannelRatios(values.channel_ratios)
     };
     if (!params.password) delete params.password;
+    if (isMember) {
+      // 成员账号按主账号的折扣计费，这里没有折扣页签。自己行上如果留着折扣
+      // （只可能来自回滚到旧版本的那段时间），原样带回：后端按字符串比较是否改动，
+      // 解析后重新序列化的结果（key 的顺序、空白）会被当成一次修改而拒绝整个保存。
+      if (typeof userData?.channel_ratios === 'string')
+        params.channel_ratios = userData.channel_ratios;
+      else delete params.channel_ratios;
+    }
+    if (seatsEditable) {
+      params.sub_user_seats =
+        parseSeatsInput(values.sub_user_seats) ?? SEATS_FOLLOW_TIER;
+    } else if (typeof userData?.sub_user_seats === 'number') {
+      // 这个账号的席位不在这里改（成员账号）：读到什么带回什么，后端当作没有修改
+      params.sub_user_seats = userData.sub_user_seats;
+    } else {
+      // 旧版本的后端没有这个字段：不提交
+      delete params.sub_user_seats;
+    }
     if (isCreate) {
       delete params.group;
       delete params.quota;
@@ -235,6 +289,7 @@ export default function UserForm() {
       delete params.google_id;
       delete params.email;
       delete params.channel_ratios;
+      delete params.sub_user_seats;
     }
     const res = await fetch(`/api/user`, {
       method: params.id ? 'PUT' : 'POST',
@@ -271,13 +326,13 @@ export default function UserForm() {
             >
               <TabsList
                 className={
-                  isCreate
+                  isCreate || isMember
                     ? 'm-4 grid h-11 grid-cols-1 sm:mx-6 lg:mx-8'
                     : 'm-4 grid h-11 grid-cols-2 sm:mx-6 lg:mx-8 lg:max-w-lg'
                 }
               >
                 <TabsTrigger value="basic">Basic info</TabsTrigger>
-                {!isCreate && (
+                {!isCreate && !isMember && (
                   <TabsTrigger value="discount">
                     Additional discount
                   </TabsTrigger>
@@ -355,7 +410,7 @@ export default function UserForm() {
                             <Select
                               onValueChange={field.onChange}
                               value={field.value || ''}
-                              disabled={isLoading}
+                              disabled={isLoading || isMember}
                             >
                               <FormControl>
                                 <SelectTrigger>
@@ -370,12 +425,58 @@ export default function UserForm() {
                                 ))}
                               </SelectContent>
                             </Select>
+                            {isMember && (
+                              <p className="text-xs text-muted-foreground">
+                                Follows the owner account and cannot be changed
+                                here.
+                              </p>
+                            )}
                             <FormMessage />
                           </FormItem>
                         )}
                       />
                     )}
                   </div>
+                  {isMember && (
+                    <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                      Team member of{' '}
+                      <Link
+                        href={`/dashboard/user/${ownerId}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        account #{ownerId}
+                      </Link>
+                      . Its pricing tier and channel discounts are those of the
+                      owner account; its balance is allocated by the owner.
+                    </p>
+                  )}
+                  {seatsEditable && (
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                      <FormField
+                        control={form.control}
+                        name="sub_user_seats"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Team seats</FormLabel>
+                            <FormControl>
+                              <Input
+                                inputMode="numeric"
+                                placeholder="Follows the tier"
+                                {...field}
+                                value={field.value ?? ''}
+                              />
+                            </FormControl>
+                            <p className="text-xs text-muted-foreground">
+                              How many member accounts this user can create.
+                              Leave empty to use the number set for the
+                              user&apos;s tier; 0 means none.
+                            </p>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  )}
                 </section>
                 {!isCreate && (
                   <>
@@ -559,7 +660,8 @@ export default function UserForm() {
                 )}
               </TabsContent>
 
-              {!isCreate && (
+              {!isCreate && !isMember && (
+                // 成员账号按主账号的折扣计费，自己行上的折扣不起作用，不显示这个页签。
                 // 折扣页签一直挂载，没选中时只是隐藏。切走就卸载的话，输入框里还没改对的内容
                 // 和它对保存的拦截会一起消失，Save 会按旧值提交且没有任何提示。
                 <TabsContent

@@ -491,6 +491,7 @@ const zh = {
       email: 'Email',
       group: 'Group',
       inviter: '邀请人',
+      owner: '主账号',
       statistics: 'Usage stats',
       role: 'Role',
       status: '状态',

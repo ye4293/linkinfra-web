@@ -499,6 +499,7 @@ const en: Locale = {
       email: 'Email',
       group: 'Group',
       inviter: 'Inviter',
+      owner: 'Owner account',
       statistics: 'Usage',
       role: 'Role',
       status: 'Status',

@@ -35,6 +35,12 @@ export interface GroupConfigItem {
   commission_rate: number;
   /** Cumulative real top-up quota required to reach this group. */
   upgrade_threshold: number;
+  /**
+   * How many team member accounts a user in this group can create (0 = none).
+   * Absent when the backend does not support team seats yet: an older version,
+   * or a new one whose database migration has not run.
+   */
+  sub_user_seats?: number;
 }
 
 export interface ProviderInfo {

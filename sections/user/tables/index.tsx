@@ -64,6 +64,12 @@ const MobileUserCard = ({ row }: { row: UserSelf }) => {
               <div className="truncate text-xs text-muted-foreground">
                 {user.email || 'No email linked'}
               </div>
+              {/* 团队成员（子用户）：所属的主账号 */}
+              {!!user.parent_id && user.parent_id > 0 && (
+                <div className="truncate text-xs text-muted-foreground">
+                  {t.userPage.columns.owner} #{user.parent_id}
+                </div>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">

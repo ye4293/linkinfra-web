@@ -43,6 +43,8 @@ interface GroupFormData {
   description: string;
   commission_rate: number;
   upgrade_threshold_usd: number;
+  /** 这个等级的团队成员席位数，0 表示没有。 */
+  sub_user_seats: number;
 }
 
 const defaultFormData: GroupFormData = {
@@ -52,8 +54,11 @@ const defaultFormData: GroupFormData = {
   sort_order: 0,
   description: '',
   commission_rate: 0,
-  upgrade_threshold_usd: 0
+  upgrade_threshold_usd: 0,
+  sub_user_seats: 0
 };
+
+const SEATS_MAX = 500;
 
 export default function DiscountPage() {
   const [quotaPerUnit, setQuotaPerUnit] = useState(500000);
@@ -126,7 +131,8 @@ export default function DiscountPage() {
       commission_rate: Number((group.commission_rate * 100).toFixed(4)),
       upgrade_threshold_usd: Number(
         (group.upgrade_threshold / quotaPerUnit).toFixed(6)
-      )
+      ),
+      sub_user_seats: group.sub_user_seats ?? 0
     });
     setDialogOpen(true);
   };
@@ -152,17 +158,29 @@ export default function DiscountPage() {
       toast.error('Upgrade threshold cannot be negative.');
       return;
     }
+    if (
+      seatsSupported &&
+      (!Number.isInteger(formData.sub_user_seats) ||
+        formData.sub_user_seats < 0 ||
+        formData.sub_user_seats > SEATS_MAX)
+    ) {
+      toast.error(`Team seats must be a whole number from 0 to ${SEATS_MAX}.`);
+      return;
+    }
 
     try {
       setIsSaving(true);
       const isEdit = editingGroup !== null;
       // 表单里 discount 是百分比（0-100），后端/计费语义是乘数（0-1），API 边界处转一次
-      const { upgrade_threshold_usd, ...groupData } = formData;
+      const { upgrade_threshold_usd, sub_user_seats, ...groupData } = formData;
       const payload = {
         ...groupData,
         discount: formData.discount / 100,
         commission_rate: formData.commission_rate / 100,
-        upgrade_threshold: Math.round(upgrade_threshold_usd * quotaPerUnit)
+        upgrade_threshold: Math.round(upgrade_threshold_usd * quotaPerUnit),
+        // 后端不支持席位时不提交这个字段：提交一个 0 会被当成一次修改，
+        // 而这时表单里的 0 只是默认值，不是读到的值。
+        ...(seatsSupported ? { sub_user_seats } : {})
       };
       const body = isEdit ? { ...payload, id: editingGroup.id } : payload;
 
@@ -222,6 +240,13 @@ export default function DiscountPage() {
     }
   };
 
+  // 列表里带着席位字段，说明后端支持团队席位（版本够新，并且库已经迁移）。
+  // 不支持时不显示这一列和输入框，保存时也不提交。
+  const seatsSupported = groups.some(
+    (group) => typeof group.sub_user_seats === 'number'
+  );
+  const columnCount = seatsSupported ? 9 : 8;
+
   // ==================== 渲染 ====================
   return (
     <PageContainer scrollable>
@@ -264,6 +289,9 @@ export default function DiscountPage() {
                     <TableHead className="w-[100px]">Discount rate</TableHead>
                     <TableHead className="w-[120px]">Upgrade at</TableHead>
                     <TableHead className="w-[110px]">Commission</TableHead>
+                    {seatsSupported && (
+                      <TableHead className="w-[100px]">Team seats</TableHead>
+                    )}
                     <TableHead className="w-[80px]">Order</TableHead>
                     <TableHead>Description</TableHead>
                     <TableHead className="w-[100px] text-right">
@@ -274,14 +302,17 @@ export default function DiscountPage() {
                 <TableBody>
                   {isLoading ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="h-24 text-center">
+                      <TableCell
+                        colSpan={columnCount}
+                        className="h-24 text-center"
+                      >
                         <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
                       </TableCell>
                     </TableRow>
                   ) : groups.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={8}
+                        colSpan={columnCount}
                         className="h-24 text-center text-muted-foreground"
                       >
                         No groups configured. Click "Add group" to create one.
@@ -309,6 +340,11 @@ export default function DiscountPage() {
                         <TableCell>
                           {(group.commission_rate * 100).toFixed(2)}%
                         </TableCell>
+                        {seatsSupported && (
+                          <TableCell className="tabular-nums">
+                            {group.sub_user_seats ?? 0}
+                          </TableCell>
+                        )}
                         <TableCell>{group.sort_order}</TableCell>
                         <TableCell className="max-w-[300px] truncate text-sm text-muted-foreground">
                           {group.description || '-'}
@@ -460,6 +496,31 @@ export default function DiscountPage() {
                 </p>
               </div>
             </div>
+
+            {seatsSupported && (
+              <div className="space-y-2">
+                <Label htmlFor="sub_user_seats">Team seats</Label>
+                <Input
+                  id="sub_user_seats"
+                  type="number"
+                  min={0}
+                  max={SEATS_MAX}
+                  step={1}
+                  value={formData.sub_user_seats}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      sub_user_seats: Number(e.target.value)
+                    })
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  How many member accounts a user in this group can create. 0
+                  means none. A seat count set on an individual user overrides
+                  this.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="sort_order">Sort order</Label>

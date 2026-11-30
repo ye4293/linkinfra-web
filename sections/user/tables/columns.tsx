@@ -1,5 +1,6 @@
 'use client';
 import { useMemo } from 'react';
+import Link from 'next/link';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { UserSelf } from '@/lib/types/user';
@@ -121,6 +122,30 @@ export const useUserColumns = (): ColumnDef<UserSelf>[] => {
             <div className="text-center tabular-nums text-muted-foreground">
               {display}
             </div>
+          );
+        }
+      },
+      {
+        accessorKey: 'parent_id',
+        header: () => (
+          <div className="text-center">{t.userPage.columns.owner}</div>
+        ),
+        cell: ({ row }) => {
+          // 团队成员（子用户）所属的主账号。主账号自己这一列是空的；
+          // 旧版本的后端没有这个字段，同样显示为空。
+          // 人工调整余额、处理退款时要同时看主账号和它名下成员的余额。
+          const parentId = row.original.parent_id;
+          return parentId && parentId > 0 ? (
+            <div className="text-center">
+              <Link
+                href={`/dashboard/user/${parentId}`}
+                className="tabular-nums text-primary hover:underline"
+              >
+                #{parentId}
+              </Link>
+            </div>
+          ) : (
+            <div className="text-center text-muted-foreground">-</div>
           );
         }
       },

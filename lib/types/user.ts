@@ -42,6 +42,17 @@ export interface UserSelf {
   username: string;
   verification_code: string;
   wechat_id: string;
+  /** 渠道折扣（JSON 字符串）。只在管理员读用户时原样返回。 */
+  channel_ratios?: string;
+  // 以下是团队（主账号与成员账号）相关的字段，旧版本的后端没有。
+  /** 所属主账号的 id；主账号自己是 0。 */
+  parent_id?: number;
+  /** 管理员给这个账号单独设置的成员席位；-1 表示没有单独设置，按等级取。 */
+  sub_user_seats?: number;
+  /** 当前生效的席位数。只在 GET /api/user/self 里有。 */
+  sub_user_seat_limit?: number;
+  /** 名下没有删除的成员数。只在 GET /api/user/self 里有。 */
+  sub_user_seats_used?: number;
 }
 
 export type UserSelfResult = {
