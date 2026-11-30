@@ -173,6 +173,8 @@ const en: Locale = {
     cacheCreation: 'Cache Creation',
     claudeCache5m: 'Claude 5min Cache Creation',
     claudeCache1h: 'Claude 1h Cache Creation',
+    totalTokens: 'Total Tokens',
+    webSearchRequests: 'Web Search Requests',
     speed: 'Speed',
     collapse: 'Collapse',
     expand: 'Details',
@@ -182,6 +184,30 @@ const en: Locale = {
     userChannelDiscount: 'User Channel Discount',
     billingTag: 'Billing Tag',
     keyIndex: 'Key Index'
+  },
+  // Token summary in the log list: Tokens column, its hover breakdown, mobile card
+  logTokens: {
+    cache: 'Cache',
+    input: 'Input',
+    inputWithCache: 'Input incl. cache',
+    uncached: 'Uncached',
+    cacheRead: 'Cache read',
+    cacheWrite: 'Cache write',
+    output: 'Output',
+    reasoning: 'Reasoning',
+    cacheReadShare: 'Cache hit rate'
+  },
+  // Log list row: type label under the time, timing column
+  logRow: {
+    typeTopUp: 'Top up',
+    typeConsumption: 'Consumption',
+    typeManagement: 'Management',
+    typeSystem: 'System',
+    typeError: 'Error',
+    typeUnknown: 'Unknown',
+    stream: 'Stream',
+    nonStream: 'Non-stream',
+    firstToken: 'First token'
   },
   // Pricing settings page
   durationPricing: {

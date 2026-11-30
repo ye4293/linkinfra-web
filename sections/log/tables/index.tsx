@@ -22,7 +22,9 @@ import {
   RetryAttempt,
   getUsageDetailsLabels,
   UsageDetails,
-  getModelMappingInfo
+  getModelMappingInfo,
+  getLogTokens,
+  usageCountKeys
 } from './columns';
 import { useTableFilters } from './use-table-filters';
 import { useSession } from 'next-auth/react';
@@ -226,7 +228,8 @@ const ExpandedRowContent = ({ row }: { row: Row<LogStat> }) => {
               {label}
             </span>
             <p className="text-sm font-medium">
-              {value.toLocaleString()} tokens
+              {value.toLocaleString()}
+              {usageCountKeys.has(key) ? '' : ' tokens'}
             </p>
           </div>
         ))}
@@ -585,6 +588,8 @@ const MobileLogCard = ({ row }: { row: LogStat }) => {
 
   const usageEntries = getUsageEntries(usageDetails);
   const hasUsageDetails = usageEntries.length > 0;
+  const tokens = getLogTokens(log);
+  const hasCache = tokens.cacheRead > 0 || tokens.cacheWrite > 0;
 
   const renderType = (status: number) => {
     switch (status) {
@@ -659,12 +664,37 @@ const MobileLogCard = ({ row }: { row: LogStat }) => {
         <div className="grid grid-cols-2 gap-2 rounded bg-muted/30 p-2">
           <div className="flex flex-col items-center">
             <span className="text-xs text-muted-foreground">Prompt</span>
-            <span className="font-mono">{log.prompt_tokens}</span>
+            <span className="font-mono">
+              {tokens.prompt.toLocaleString('en-US')}
+            </span>
           </div>
           <div className="flex flex-col items-center">
             <span className="text-xs text-muted-foreground">Completion</span>
-            <span className="font-mono">{log.completion_tokens}</span>
+            <span className="font-mono">
+              {tokens.completion.toLocaleString('en-US')}
+            </span>
           </div>
+          {/* 有缓存时两格都显示，写入为 0 也保留，保持两列对齐 */}
+          {hasCache && (
+            <>
+              <div className="flex flex-col items-center">
+                <span className="text-xs text-muted-foreground">
+                  {t.logTokens.cacheRead}
+                </span>
+                <span className="font-mono">
+                  {tokens.cacheRead.toLocaleString('en-US')}
+                </span>
+              </div>
+              <div className="flex flex-col items-center">
+                <span className="text-xs text-muted-foreground">
+                  {t.logTokens.cacheWrite}
+                </span>
+                <span className="font-mono">
+                  {tokens.cacheWrite.toLocaleString('en-US')}
+                </span>
+              </div>
+            </>
+          )}
           <div className="flex flex-col items-center">
             <span className="text-xs text-muted-foreground">Speed</span>
             {(() => {
@@ -927,6 +957,8 @@ export default function LogTable() {
       'Model',
       'Prompt Tokens',
       'Completion Tokens',
+      'Cache Read Tokens',
+      'Cache Write Tokens',
       'Speed (t/s)',
       'Quota',
       'Duration',
@@ -939,6 +971,7 @@ export default function LogTable() {
       headers.join(','),
       ...data.map((row) => {
         const tokenSpeed = getTokenSpeedValue(row);
+        const tokens = getLogTokens(row);
 
         return [
           new Date(row.created_at * 1000).toISOString(),
@@ -949,6 +982,8 @@ export default function LogTable() {
           row.model_name || '',
           row.prompt_tokens,
           row.completion_tokens,
+          tokens.cacheRead,
+          tokens.cacheWrite,
           tokenSpeed > 0 ? tokenSpeed.toFixed(2) : '',
           row.quota,
           row.duration,
@@ -1377,8 +1412,7 @@ export default function LogTable() {
               ? {
                   // 移动端：只显示最重要的列
                   channel: false,
-                  prompt_tokens: false,
-                  completion_tokens: false,
+                  tokens: false,
                   duration: false,
                   retry: false,
                   content: false
@@ -1386,8 +1420,7 @@ export default function LogTable() {
               : isTablet
               ? {
                   // 平板端：隐藏部分次要列
-                  prompt_tokens: false,
-                  completion_tokens: false,
+                  tokens: false,
                   retry: false,
                   content: false
                 }

@@ -14,8 +14,18 @@ import {
   PopoverTrigger
 } from '@/components/ui/popover';
 import { LogStat } from '@/lib/types/log';
+import {
+  getCacheReadPercent,
+  getLogTokenBreakdown,
+  LogTokenBreakdown
+} from '@/lib/log-tokens';
 import { ColumnDef } from '@tanstack/react-table';
 import { CopyableCell } from '@/components/ui/copyable-cell';
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
+import { useLocale } from '@/components/providers/locale-provider';
+import type { Locale } from '@/locales';
+
+type LogRowLabel = keyof Locale['logRow'];
 
 // usageDetails 字段的类型定义
 export interface UsageDetails {
@@ -48,6 +58,7 @@ export interface BillingDetails {
   model_price?: number;
   cached_tokens?: number;
   cache_ratio?: number;
+  cache_write_tokens?: number;
   // Claude 原生三档缓存倍率（相对于输入价格）
   claude_cache_5m_ratio?: number;
   claude_cache_1h_ratio?: number;
@@ -77,8 +88,17 @@ export const getUsageDetailsLabels = (
   cache_creation_input_tokens: logDetail.cacheCreation,
   claude_cache_creation_5_m_tokens: logDetail.claudeCache5m,
   claude_cache_creation_1_h_tokens: logDetail.claudeCache1h,
-  cached_tokens: logDetail.cachedTokens
+  cached_tokens: logDetail.cachedTokens,
+  // OpenAI Responses 接口的字段名
+  cache_tokens: logDetail.cacheRead,
+  cache_write_tokens: logDetail.cacheCreation,
+  reasoning_tokens: logDetail.outputReasoning,
+  total_tokens: logDetail.totalTokens,
+  server_tool_use_web_search_requests: logDetail.webSearchRequests
 });
+
+// usageDetails 里是次数而不是 token 数的字段，展示时不带 tokens 单位
+export const usageCountKeys = new Set(['server_tool_use_web_search_requests']);
 
 // 保留静态导出用于向后兼容
 export const usageDetailsLabels: Record<string, string> = {
@@ -301,23 +321,26 @@ const parseRetrySequence = (
   return { channelIds, retrySequence, displayText };
 };
 
-/** 类型 */
-const renderType = (status: number) => {
-  switch (status) {
-    case 1:
-      return <span>Top up</span>;
-    case 2:
-      return <span>Consumption</span>;
-    case 3:
-      return <span>Management</span>;
-    case 4:
-      return <span>System</span>;
-    case 5:
-      return <span className="font-medium text-red-500">Error</span>;
-    default:
-      return <span>Unknown</span>;
-  }
+/** 类型：标签文案的 key 和颜色，显示在时间下面 */
+const LOG_TYPES: Record<number, { label: LogRowLabel; className: string }> = {
+  1: { label: 'typeTopUp', className: 'text-sky-600 dark:text-sky-400' },
+  2: {
+    label: 'typeConsumption',
+    className: 'text-emerald-600 dark:text-emerald-400'
+  },
+  3: {
+    label: 'typeManagement',
+    className: 'text-amber-600 dark:text-amber-400'
+  },
+  4: { label: 'typeSystem', className: 'text-muted-foreground' },
+  5: { label: 'typeError', className: 'text-rose-600 dark:text-rose-400' }
 };
+const UNKNOWN_LOG_TYPE: { label: LogRowLabel; className: string } = {
+  label: 'typeUnknown',
+  className: 'text-muted-foreground'
+};
+// 后端只在消耗日志上记录 is_stream，其他类型的 false 不代表非流式
+const LOG_TYPE_CONSUME = 2;
 
 const processQuota = (quota: number) => {
   // 将quota除以500000，并保留小数点后六位
@@ -377,6 +400,232 @@ export const getStatusTier = (status?: number) => {
   return TIER_AMBER;
 };
 
+// 日志行的 token 计数；各渠道缓存字段的口径差异见 lib/log-tokens.ts
+export const getLogTokens = (row: LogStat): LogTokenBreakdown =>
+  getLogTokenBreakdown(row, parseUsageDetails(row), parseBillingDetails(row));
+
+const formatCount = (value: number) => value.toLocaleString('en-US');
+
+// 点击复制原始数值，和表格里其他单元格一致
+const CopyableCount = ({ value, label }: { value: number; label: string }) => {
+  const { copyToClipboard } = useCopyToClipboard();
+  return (
+    <button
+      type="button"
+      aria-label={`${label}: ${value}`}
+      onClick={() => copyToClipboard(value, label)}
+      className="-mx-0.5 rounded px-0.5 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
+    >
+      {formatCount(value)}
+    </button>
+  );
+};
+
+const BreakdownRow = ({
+  label,
+  value,
+  sub = false
+}: {
+  label: string;
+  value: string;
+  sub?: boolean;
+}) => (
+  <div
+    className={`flex items-baseline justify-between gap-6 ${
+      sub ? 'pl-3 text-muted-foreground' : 'font-medium'
+    }`}
+  >
+    <span>{label}</span>
+    <span className="font-mono">{value}</span>
+  </div>
+);
+
+// 第一行是日志记录的输入 / 输出，第二行是缓存读取（↓）和写入（↑），悬浮显示完整拆分
+const TokensCell = ({ log }: { log: LogStat }) => {
+  const { t } = useLocale();
+  const lt = t.logTokens;
+  const tokens = getLogTokens(log);
+  const hasCache = tokens.cacheRead > 0 || tokens.cacheWrite > 0;
+
+  if (tokens.prompt === 0 && tokens.completion === 0 && !hasCache) {
+    return <div className="text-muted-foreground">-</div>;
+  }
+
+  const summary = (
+    <div className="inline-flex flex-col gap-0.5 text-left tabular-nums">
+      <div>
+        <CopyableCount value={tokens.prompt} label="Prompt tokens" />
+        <span className="mx-1 text-muted-foreground">/</span>
+        <CopyableCount value={tokens.completion} label="Completion tokens" />
+      </div>
+      {hasCache && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>{lt.cache}</span>
+          {tokens.cacheRead > 0 && (
+            <span>
+              ↓{' '}
+              <CopyableCount
+                value={tokens.cacheRead}
+                label="Cache read tokens"
+              />
+            </span>
+          )}
+          {tokens.cacheWrite > 0 && (
+            <span>
+              ↑{' '}
+              <CopyableCount
+                value={tokens.cacheWrite}
+                label="Cache write tokens"
+              />
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  if (!hasCache && tokens.reasoning === 0) return summary;
+
+  const cacheReadPercent = getCacheReadPercent(tokens);
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{summary}</TooltipTrigger>
+        <TooltipContent
+          side="top"
+          align="start"
+          className="border bg-popover px-3 py-2 text-popover-foreground shadow-md"
+        >
+          <div className="min-w-[11rem] space-y-1 tabular-nums">
+            <BreakdownRow
+              label={hasCache ? lt.inputWithCache : lt.input}
+              value={formatCount(tokens.totalInput)}
+            />
+            {hasCache && (
+              <>
+                <BreakdownRow
+                  sub
+                  label={lt.uncached}
+                  value={formatCount(tokens.uncachedInput)}
+                />
+                <BreakdownRow
+                  sub
+                  label={`${lt.cacheRead} ↓`}
+                  value={formatCount(tokens.cacheRead)}
+                />
+                <BreakdownRow
+                  sub
+                  label={`${lt.cacheWrite} ↑`}
+                  value={formatCount(tokens.cacheWrite)}
+                />
+              </>
+            )}
+            <BreakdownRow
+              label={lt.output}
+              value={formatCount(tokens.completion)}
+            />
+            {tokens.reasoning > 0 && (
+              <BreakdownRow
+                sub
+                label={lt.reasoning}
+                value={formatCount(tokens.reasoning)}
+              />
+            )}
+            {cacheReadPercent !== null && (
+              <div className="border-t pt-1">
+                <BreakdownRow
+                  label={lt.cacheReadShare}
+                  value={`${cacheReadPercent}%`}
+                />
+              </div>
+            )}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+};
+
+// 时间下面带类型标签，类型不再单独占一列
+const TimeCell = ({ log }: { log: LogStat }) => {
+  const { t } = useLocale();
+  const formattedTime = dayjs(Number(log.created_at) * 1000).format(
+    'YYYY-MM-DD HH:mm:ss'
+  );
+  const type = LOG_TYPES[log.type] || UNKNOWN_LOG_TYPE;
+  return (
+    <div className="flex flex-col items-start gap-0.5 text-left">
+      <CopyableCell value={formattedTime} label="Time">
+        {formattedTime}
+      </CopyableCell>
+      <span className={`text-xs font-medium ${type.className}`}>
+        {t.logRow[type.label]}
+      </span>
+    </div>
+  );
+};
+
+const PILL =
+  'inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ring-1 ring-inset';
+
+const formatSeconds = (seconds: number) => `${parseFloat(seconds.toFixed(2))}s`;
+
+// 第一行是耗时和生成速度，颜色档位沿用原来的两列；第二行是流式标记和首字延迟
+const TimingCell = ({ log }: { log: LogStat }) => {
+  const { t } = useLocale();
+  const lr = t.logRow;
+  const duration =
+    typeof log.duration === 'number' && Number.isFinite(log.duration)
+      ? log.duration
+      : 0;
+  // 数据库里的 is_stream 可能是 1/0
+  const isStream = (log.is_stream as any) === 1 || log.is_stream === true;
+  const firstToken =
+    typeof log.first_word_latency === 'number' ? log.first_word_latency : 0;
+  const speedValue = getTokenSpeedValue(log);
+
+  if (duration <= 0 && !isStream && speedValue <= 0) {
+    return <div className="text-muted-foreground">-</div>;
+  }
+
+  const formattedSpeed = formatTokenSpeed(log);
+  let streamLabel = '';
+  if (isStream) {
+    streamLabel =
+      firstToken > 0
+        ? `${lr.stream} · ${lr.firstToken} ${firstToken.toFixed(2)}s`
+        : lr.stream;
+  } else if (log.type === LOG_TYPE_CONSUME) {
+    streamLabel = lr.nonStream;
+  }
+
+  return (
+    <div className="inline-flex flex-col items-start gap-1 text-left">
+      <div className="flex items-center gap-1.5">
+        <span className={`${PILL} ${getDurationTier(duration)}`}>
+          {formatSeconds(duration)}
+        </span>
+        {speedValue > 0 && (
+          <CopyableCell
+            value={formattedSpeed}
+            label="Token generation speed"
+            className="inline-flex"
+          >
+            <span className={`${PILL} ${getSpeedTier(speedValue)}`}>
+              {formattedSpeed}
+            </span>
+          </CopyableCell>
+        )}
+      </div>
+      {streamLabel && (
+        <div className="text-xs tabular-nums text-muted-foreground">
+          {streamLabel}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const columns: ColumnDef<LogStat>[] = [
   {
     id: 'select',
@@ -405,19 +654,7 @@ export const columns: ColumnDef<LogStat>[] = [
     size: 180,
     minSize: 160,
     header: () => <div className="text-center">Time</div>,
-    cell: ({ row }) => {
-      const timestamp = row.getValue('created_at') as number;
-      const formattedTime = dayjs(Number(timestamp) * 1000).format(
-        'YYYY-MM-DD HH:mm:ss'
-      );
-      return (
-        <div className="text-left">
-          <CopyableCell value={formattedTime} label="Time">
-            {formattedTime}
-          </CopyableCell>
-        </div>
-      );
-    },
+    cell: ({ row }) => <TimeCell log={row.original} />,
     enableHiding: true
   },
   // 管理员
@@ -467,21 +704,6 @@ export const columns: ColumnDef<LogStat>[] = [
         <div className="text-left">
           <CopyableCell value={tokenName} label="Token name">
             {tokenName}
-          </CopyableCell>
-        </div>
-      );
-    },
-    enableHiding: true
-  },
-  {
-    accessorKey: 'type',
-    header: () => <div className="text-center">Type</div>,
-    cell: ({ row }) => {
-      const type = row.getValue('type') as number;
-      return (
-        <div className="text-center">
-          <CopyableCell value={type} label="Type">
-            {renderType(type)}
           </CopyableCell>
         </div>
       );
@@ -582,66 +804,17 @@ export const columns: ColumnDef<LogStat>[] = [
     enableHiding: true
   },
   {
+    id: 'tokens',
     accessorKey: 'prompt_tokens',
-    header: () => <div className="text-center">Prompt</div>,
-    size: 100,
-    minSize: 80,
-    cell: ({ row }) => {
-      const promptTokens = row.getValue('prompt_tokens') as number;
-      return (
-        <div className="text-center">
-          <CopyableCell value={promptTokens} label="Prompt tokens">
-            {promptTokens}
-          </CopyableCell>
-        </div>
-      );
-    },
-    enableHiding: true
-  },
-  {
-    accessorKey: 'completion_tokens',
-    header: () => <div className="text-center">Completion</div>,
-    size: 110,
-    minSize: 90,
-    cell: ({ row }) => {
-      const completionTokens = row.getValue('completion_tokens') as number;
-      return (
-        <div className="text-center">
-          <CopyableCell value={completionTokens} label="Completion tokens">
-            {completionTokens}
-          </CopyableCell>
-        </div>
-      );
-    },
-    enableHiding: true
-  },
-  {
-    accessorKey: 'speed',
-    header: () => <div className="text-center">Speed</div>,
-    size: 120,
-    minSize: 100,
-    cell: ({ row }) => {
-      const formattedSpeed = formatTokenSpeed(row.original);
-      const speedValue = getTokenSpeedValue(row.original);
-
-      if (formattedSpeed === '-') {
-        return <div className="text-center">-</div>;
-      }
-
-      return (
-        <div className="text-center">
-          <CopyableCell value={formattedSpeed} label="Token generation speed">
-            <span
-              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-xs font-medium ring-1 ring-inset ${getSpeedTier(
-                speedValue
-              )}`}
-            >
-              {formattedSpeed}
-            </span>
-          </CopyableCell>
-        </div>
-      );
-    },
+    header: () => (
+      <div className="text-left">
+        Tokens{' '}
+        <span className="text-xs font-normal text-muted-foreground">
+          In / Out
+        </span>
+      </div>
+    ),
+    cell: ({ row }) => <TokensCell log={row.original} />,
     enableHiding: true
   },
   {
@@ -806,62 +979,15 @@ export const columns: ColumnDef<LogStat>[] = [
   },
   {
     accessorKey: 'duration',
-    header: () => <div className="text-center">Duration/First Word</div>,
-    cell: ({ row }) => {
-      const duration = row.getValue('duration') as number;
-      // 修复：处理数据库中的数字类型（1/0）转换为布尔值
-      const isStreamValue = row.original.is_stream;
-      const isStream = (isStreamValue as any) === 1 || isStreamValue === true;
-
-      // 修复：处理首字延迟字段名，直接使用 first_word_latency
-      const firstWordLatencyValue = (row.original as any).first_word_latency;
-      const firstWordLatency =
-        typeof firstWordLatencyValue === 'number' ? firstWordLatencyValue : 0;
-
-      return (
-        <div className="flex items-center justify-center gap-1.5 text-center">
-          <span
-            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset ${getDurationTier(
-              duration
-            )}`}
-          >
-            {duration}s
-          </span>
-          {isStream && (
-            <>
-              <span className="inline-flex items-center rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-green-700">
-                Stream
-              </span>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <span
-                      className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${
-                        firstWordLatency > 0
-                          ? 'bg-blue-100 text-blue-700'
-                          : 'bg-gray-100 text-gray-600'
-                      }`}
-                    >
-                      {firstWordLatency > 0
-                        ? `${firstWordLatency.toFixed(2)}s`
-                        : 'N/A'}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p>
-                      First Word Latency:{' '}
-                      {firstWordLatency > 0
-                        ? `${firstWordLatency.toFixed(3)}s`
-                        : 'Not calculated or 0'}
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </>
-          )}
-        </div>
-      );
-    },
+    header: () => (
+      <div className="text-left">
+        Timing{' '}
+        <span className="text-xs font-normal text-muted-foreground">
+          Duration / Speed
+        </span>
+      </div>
+    ),
+    cell: ({ row }) => <TimingCell log={row.original} />,
     enableHiding: true
   },
   {

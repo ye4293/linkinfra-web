@@ -24,6 +24,8 @@ export interface LogStat {
   prompt_tokens: number;
   /** Completion tokens */
   completion_tokens: number;
+  /** Cache-read tokens, recorded on the row by the chat completions and Gemini paths only */
+  cached_tokens?: number;
   /** Quota */
   quota: number;
   /** Duration */

@@ -170,6 +170,8 @@ const zh = {
     cacheCreation: 'Cache creation',
     claudeCache5m: 'Claude 5-min cache creation',
     claudeCache1h: 'Claude 1-hr cache creation',
+    totalTokens: '总 Token',
+    webSearchRequests: '联网搜索次数',
     speed: '生成速度',
     collapse: '收起详情',
     expand: '展开详情',
@@ -179,6 +181,30 @@ const zh = {
     userChannelDiscount: 'User channel discount',
     billingTag: 'Billing tag',
     keyIndex: 'Key index'
+  },
+  // token summary in the log list: Tokens column, its hover breakdown, mobile card
+  logTokens: {
+    cache: '缓存',
+    input: '输入',
+    inputWithCache: '输入（含缓存）',
+    uncached: '未缓存',
+    cacheRead: '缓存读取',
+    cacheWrite: '缓存写入',
+    output: '输出',
+    reasoning: '推理',
+    cacheReadShare: '缓存命中率'
+  },
+  // log list row: type label under the time, timing column
+  logRow: {
+    typeTopUp: '充值',
+    typeConsumption: '消耗',
+    typeManagement: '管理',
+    typeSystem: '系统',
+    typeError: '错误',
+    typeUnknown: '未知',
+    stream: '流式',
+    nonStream: '非流式',
+    firstToken: '首字'
   },
   // pricing / model ratio settings
   durationPricing: {
