@@ -62,6 +62,7 @@ import {
 import { Row } from '@tanstack/react-table';
 import dayjs from 'dayjs';
 import { useLocale } from '@/components/providers/locale-provider';
+import { LocaleText } from '@/components/locale-text';
 
 // 解析 adminInfo 获取渠道信息
 const parseAdminInfo = (log: LogStat): number[] | null => {
@@ -798,18 +799,53 @@ const MobileLogCard = ({ row }: { row: LogStat }) => {
   );
 };
 
-export default function LogTable() {
+export interface LogTableProps {
+  /**
+   * 查哪个接口（后端的路径）。不传时按角色决定：管理员查全部日志，其他人查自己的。
+   * 传了之后按普通用户的口径显示：没有渠道和详情两列，没有按渠道、按用户名的筛选。
+   */
+  endpoint?: string;
+  /** 每次请求都带上的额外参数，例如成员筛选的 user_id。 */
+  extraParams?: Record<string, string>;
+  /**
+   * 接口每页最多返回多少条。传了之后每页条数不超过它，也不提供“导出全部”
+   * （导出全部是按一万条一页取的）。
+   */
+  maxPageSize?: number;
+  /** 放在筛选区最后一行开头的内容，例如成员下拉框。 */
+  filterSlot?: React.ReactNode;
+  /** filterSlot 里的筛选是否生效，决定“重置筛选”按钮是否显示。 */
+  extraFilterActive?: boolean;
+  /** 点“重置筛选”时一并调用，用来清掉 filterSlot 里的筛选。 */
+  onResetFilters?: () => void;
+}
+
+// 不传任何参数时与原来完全一样（/dashboard/log 就是这样用的）。
+export default function LogTable({
+  endpoint,
+  extraParams,
+  maxPageSize,
+  filterSlot,
+  extraFilterActive = false,
+  onResetFilters
+}: LogTableProps = {}) {
   const { data: session } = useSession();
   const { isMobile, isTablet } = useScreenSize();
 
   const [logData, setLogData] = useState<LogStat[]>([]);
   const [totalData, setTotalData] = useState(0);
   const [isFetching, setIsFetching] = useState(true);
+  // 只在指定了 endpoint 时显示：接口拒绝请求的原因（例如时间范围太长）
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const scoped = !!endpoint;
+  // 调用方每次渲染传进来的对象都是新的，转成字符串之后才能放进依赖数组
+  const extraQuery = new URLSearchParams(extraParams ?? {}).toString();
 
   // 根据角色权限过滤
   const filterColumns = columns.filter((item) => {
     if (
-      (session?.user as any).role === 1 &&
+      (scoped || (session?.user as any).role === 1) &&
       ['channel', 'content'].includes(item.id as string)
     )
       return false;
@@ -835,13 +871,21 @@ export default function LogTable() {
     resetFilters,
     page,
     setPage,
-    pageSize,
+    pageSize: selectedPageSize,
     setPageSize,
     dateTimeRange,
     setDateTimeRange,
     startTimestamp,
     endTimestamp
   } = useTableFilters();
+  // 地址栏里的每页条数可能比接口的上限大（从别的页面带过来的），按上限算，
+  // 否则接口只返回上限那么多条，页数却按更大的数算。
+  const pageSize = maxPageSize
+    ? Math.min(selectedPageSize, maxPageSize)
+    : selectedPageSize;
+  const pageSizeOptions = [10, 50, 100, 500].filter(
+    (size) => !maxPageSize || size <= maxPageSize
+  );
 
   // 本地状态用于输入框
   const [localTokenName, setLocalTokenName] = useState(tokenName || '');
@@ -877,22 +921,26 @@ export default function LogTable() {
     setIsFetching(true);
     try {
       const userRole = (session.user as any).role;
-      const userApi = [10, 100].includes(Number(userRole))
-        ? `/api/log/`
-        : `/api/log/self`;
+      const userApi =
+        endpoint ??
+        ([10, 100].includes(Number(userRole)) ? `/api/log/` : `/api/log/self`);
       const params = new URLSearchParams({
         page: String(page),
         pagesize: String(pageSize)
       });
       if (tokenName) params.set('token_name', tokenName);
       if (modelName) params.set('model_name', modelName);
-      if (channelId) params.set('channel', channelId);
-      if (userName) params.set('username', userName);
+      // 指定了 endpoint 时没有这两个筛选框，地址栏里残留的值也不带
+      if (channelId && !scoped) params.set('channel', channelId);
+      if (userName && !scoped) params.set('username', userName);
       if (xRequestId) params.set('x_request_id', xRequestId);
       if (xResponseId) params.set('x_response_id', xResponseId);
       if (typeFilter) params.set('type', typeFilter);
       if (startTimestamp) params.set('start_timestamp', startTimestamp);
       if (endTimestamp) params.set('end_timestamp', endTimestamp);
+      new URLSearchParams(extraQuery).forEach((value, key) =>
+        params.set(key, value)
+      );
 
       const res = await fetch(
         process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`,
@@ -901,9 +949,14 @@ export default function LogTable() {
           headers: { Authorization: `Bearer ${session.user.accessToken}` }
         }
       );
-      const { data: resData } = await res.json();
+      const { data: resData, success, message } = await res.json();
       setLogData((resData && resData.list) || []);
       setTotalData((resData && resData.total) || 0);
+      setFetchError(
+        success === false && typeof message === 'string' && message
+          ? message
+          : null
+      );
     } catch (error) {
       console.error('Failed to fetch log data:', error);
     } finally {
@@ -911,6 +964,9 @@ export default function LogTable() {
     }
   }, [
     session,
+    endpoint,
+    scoped,
+    extraQuery,
     page,
     pageSize,
     tokenName,
@@ -1015,9 +1071,11 @@ export default function LogTable() {
       const pageSizePerRequest = 10000; // 每次请求1万条
       const concurrentRequests = 10; // 10个并发请求
 
-      const userApi = [10, 100].includes((session?.user as any).role)
-        ? `/api/log/`
-        : `/api/log/self`;
+      const userApi =
+        endpoint ??
+        ([10, 100].includes((session?.user as any).role)
+          ? `/api/log/`
+          : `/api/log/self`);
 
       // 构建通用参数
       const buildParams = (page: number) => {
@@ -1027,11 +1085,14 @@ export default function LogTable() {
 
         if (tokenName) params.set('token_name', tokenName);
         if (modelName) params.set('model_name', modelName);
-        if (channelId) params.set('channel', channelId);
-        if (userName) params.set('username', userName);
+        if (channelId && !scoped) params.set('channel', channelId);
+        if (userName && !scoped) params.set('username', userName);
         if (xRequestId) params.set('x_request_id', xRequestId);
         if (xResponseId) params.set('x_response_id', xResponseId);
         if (typeFilter) params.set('type', typeFilter);
+        new URLSearchParams(extraQuery).forEach((value, key) =>
+          params.set(key, value)
+        );
         if (dateTimeRange?.from)
           params.set(
             'start_timestamp',
@@ -1140,7 +1201,10 @@ export default function LogTable() {
     typeFilter,
     dateTimeRange,
     session,
-    exportToCSV
+    exportToCSV,
+    endpoint,
+    scoped,
+    extraQuery
   ]);
 
   // 处理页面大小变化，重置到第一页
@@ -1247,14 +1311,16 @@ export default function LogTable() {
                     </span>
                   </div>
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={exportAllData}>
-                  <div className="flex flex-col gap-1">
-                    <span>Export all matching records</span>
-                    <span className="text-xs text-muted-foreground">
-                      Full dataset with all active filters applied
-                    </span>
-                  </div>
-                </DropdownMenuItem>
+                {!maxPageSize && (
+                  <DropdownMenuItem onClick={exportAllData}>
+                    <div className="flex flex-col gap-1">
+                      <span>Export all matching records</span>
+                      <span className="text-xs text-muted-foreground">
+                        Full dataset with all active filters applied
+                      </span>
+                    </div>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -1300,7 +1366,7 @@ export default function LogTable() {
               </Button>
             )}
           </div>
-          {[10, 100].includes((session?.user as any).role) && (
+          {!scoped && [10, 100].includes((session?.user as any).role) && (
             <>
               <div className="relative min-w-0 flex-1 sm:min-w-[180px] sm:flex-none">
                 <Input
@@ -1346,6 +1412,7 @@ export default function LogTable() {
 
         {/* 第三行：过滤器和时间选择 */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+          {filterSlot && <div className="flex-shrink-0">{filterSlot}</div>}
           <div className="flex-shrink-0">
             <DataTableSingleFilterBox
               filterKey="type"
@@ -1366,9 +1433,10 @@ export default function LogTable() {
           </div>
           <div className="flex-shrink-0">
             <DataTableResetFilter
-              isFilterActive={isAnyFilterActive}
+              isFilterActive={isAnyFilterActive || extraFilterActive}
               onReset={() => {
                 resetFilters();
+                onResetFilters?.();
                 setPage(1);
                 // 本地状态也会因为 useEffect 自动重置，因为 resetFilters 会重置 URL 参数
               }}
@@ -1376,6 +1444,15 @@ export default function LogTable() {
           </div>
         </div>
       </div>
+
+      {scoped && fetchError && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/50 px-4 py-3 text-sm text-destructive"
+        >
+          <LocaleText>{fetchError}</LocaleText>
+        </div>
+      )}
 
       {/* 查询加载遮罩 */}
       {isFetching && (
@@ -1401,7 +1478,7 @@ export default function LogTable() {
           pageSize={pageSize}
           setCurrentPage={setPage}
           setPageSize={handlePageSizeChange}
-          pageSizeOptions={[10, 50, 100, 500]}
+          pageSizeOptions={pageSizeOptions}
           showColumnToggle={true}
           initialColumnVisibility={{
             // 默认隐藏的列

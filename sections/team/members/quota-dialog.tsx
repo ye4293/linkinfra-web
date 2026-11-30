@@ -1,0 +1,230 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useText } from '@/components/locale-text';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  TeamMember,
+  amountErrorMessage,
+  dollarsToQuota,
+  formatQuota
+} from '@/lib/team';
+import { QuotaMoveResult, moveMemberQuota } from '../api';
+
+interface Props {
+  /** allocate：主账号 → 成员；reclaim：成员 → 主账号。 */
+  mode: 'allocate' | 'reclaim';
+  /** 为 null 时弹窗关闭。 */
+  member: TeamMember | null;
+  onClose: () => void;
+  /** 主账号当前的余额（额度单位）；还没读到时是 null。 */
+  ownerQuota: number | null;
+  quotaPerUnit: number;
+  onDone: (result: QuotaMoveResult) => void;
+}
+
+/** 向成员划拨余额，或者从成员收回余额。金额按美元输入，提交时换算成额度单位。 */
+export function QuotaDialog({
+  mode,
+  member,
+  onClose,
+  ownerQuota,
+  quotaPerUnit,
+  onDone
+}: Props) {
+  const tr = useText();
+  const [amount, setAmount] = useState('');
+  const [all, setAll] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const memberId = member?.id;
+  useEffect(() => {
+    setAmount('');
+    setAll(false);
+    setSubmitted(false);
+    setSaving(false);
+    setFailure(null);
+  }, [memberId, mode]);
+
+  if (!member) return null;
+
+  const allocating = mode === 'allocate';
+  const parsed = dollarsToQuota(amount, quotaPerUnit);
+  let amountError: string | null = null;
+  if (!all) {
+    if (!parsed.ok) amountError = amountErrorMessage(parsed.reason);
+    else if (allocating && ownerQuota !== null && parsed.quota > ownerQuota)
+      amountError = 'This is more than your available balance.';
+    else if (!allocating && parsed.quota > member.quota)
+      amountError = "This is more than the member's balance.";
+  }
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSubmitted(true);
+    setFailure(null);
+    if (amountError) return;
+    setSaving(true);
+    const result = await moveMemberQuota({
+      id: member.id,
+      action: mode,
+      quota: !all && parsed.ok ? parsed.quota : 0,
+      // “全部”只用于收回；划拨时不传
+      ...(allocating ? {} : { all })
+    });
+    setSaving(false);
+    if (!result.ok) {
+      setFailure(result.message);
+      return;
+    }
+    toast.success(
+      tr(
+        allocating
+          ? '{amount} allocated to {name}.'
+          : '{amount} reclaimed from {name}.',
+        {
+          amount: formatQuota(result.data.quota, quotaPerUnit),
+          name: member.username
+        }
+      )
+    );
+    onDone(result.data);
+    onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
+      <DialogContent className="sm:max-w-[440px]">
+        <form onSubmit={submit} noValidate>
+          <DialogHeader>
+            <DialogTitle>
+              {tr(allocating ? 'Allocate balance' : 'Reclaim balance')}
+            </DialogTitle>
+            <DialogDescription>
+              {tr(
+                allocating
+                  ? 'Move balance from your account to {name}.'
+                  : 'Move balance from {name} back to your account.',
+                { name: member.username }
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-4">
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-md border p-3">
+                <dt className="text-xs text-muted-foreground">
+                  {tr('Your balance')}
+                </dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {ownerQuota === null
+                    ? '-'
+                    : formatQuota(ownerQuota, quotaPerUnit)}
+                </dd>
+              </div>
+              <div className="rounded-md border p-3">
+                <dt className="text-xs text-muted-foreground">
+                  {tr("Member's balance")}
+                </dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {formatQuota(member.quota, quotaPerUnit)}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="space-y-2">
+              <Label htmlFor="quota-amount">{tr('Amount (USD)')}</Label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                  $
+                </span>
+                <Input
+                  id="quota-amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  autoFocus
+                  placeholder="0.00"
+                  className="pl-7"
+                  value={all ? '' : amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  disabled={saving || all}
+                  aria-invalid={submitted && amountError ? true : undefined}
+                />
+              </div>
+              {submitted && amountError && (
+                <p className="text-xs text-destructive">{tr(amountError)}</p>
+              )}
+            </div>
+
+            {!allocating && (
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="quota-all"
+                  checked={all}
+                  onCheckedChange={(value) => setAll(value === true)}
+                  disabled={saving}
+                  className="mt-0.5"
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="quota-all" className="cursor-pointer">
+                    {tr('Reclaim the entire balance')}
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    {tr(
+                      'Takes whatever balance the member has at the moment you confirm.'
+                    )}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!allocating && (
+              <p className="text-xs text-muted-foreground">
+                {tr(
+                  'Requests the member already has in progress are still charged. If that leaves their balance below zero, the difference is charged to your balance.'
+                )}
+              </p>
+            )}
+
+            {failure && (
+              <Alert variant="destructive">
+                <AlertDescription>{tr(failure)}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={saving}
+            >
+              {tr('Cancel')}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {tr(allocating ? 'Allocate' : 'Reclaim')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

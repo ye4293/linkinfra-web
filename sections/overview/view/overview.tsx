@@ -35,6 +35,8 @@ import {
   DashboardStatsResult
 } from '@/lib/types/dashboard';
 import { useLocale } from '@/components/providers/locale-provider';
+import { useText } from '@/components/locale-text';
+import { useAccountAccess } from '@/hooks/use-account-access';
 import { cn } from '@/lib/utils';
 import {
   Tooltip,
@@ -69,6 +71,9 @@ function compactQuota(quota: number) {
 export default function OverViewPage() {
   const { data: session, status } = useSession();
   const { t } = useLocale();
+  const tr = useText();
+  // 成员账号（子用户）的余额由主账号划拨，不显示充值入口
+  const { isMember } = useAccountAccess();
   const userRole = session?.user?.role;
   const userName = session?.user?.name || session?.user?.username || '';
   const [dashboardData, setDashboardData] = useState<Dashboard>({
@@ -210,12 +215,18 @@ export default function OverViewPage() {
                           />
                         </div>
                       )}
-                      <Link
-                        href="/dashboard/topup"
-                        className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                      >
-                        View billing <ArrowRight className="h-3 w-3" />
-                      </Link>
+                      {isMember ? (
+                        <p className="mt-3 text-xs text-muted-foreground">
+                          {tr('Allocated by your team owner.')}
+                        </p>
+                      ) : (
+                        <Link
+                          href="/dashboard/topup"
+                          className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                        >
+                          View billing <ArrowRight className="h-3 w-3" />
+                        </Link>
+                      )}
                     </>
                   )}
                 </CardContent>

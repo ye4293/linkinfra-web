@@ -8,6 +8,7 @@ import { ApiConnectionGuide } from '@/components/api-connection-guide';
 import { SiteNavLinks } from '@/components/layout/site-nav-links';
 import LanguageToggle from '@/components/layout/language-toggle';
 import { Button } from '@/components/ui/button';
+import { useAccountAccess } from '@/hooks/use-account-access';
 
 const steps = [
   {
@@ -46,6 +47,15 @@ const steps = [
     action: 'View Usage'
   }
 ];
+
+// 成员账号（子用户）不能充值，余额由主账号划拨：第一步换成这一条。
+const memberBalanceStep = {
+  title: 'Check your balance',
+  description:
+    'Your balance is allocated by the owner of your team. Check it on the dashboard and ask the owner when you need more. A key spending limit does not add credit to your account.',
+  href: '/dashboard',
+  action: 'Open dashboard'
+};
 
 export function GettingStartedCard({ compact = false }: { compact?: boolean }) {
   const tr = useText();
@@ -112,6 +122,10 @@ export function GettingStartedCard({ compact = false }: { compact?: boolean }) {
 export function GettingStartedGuide() {
   const tr = useText();
   const documentation = docsHref();
+  const { isMember } = useAccountAccess();
+  const visibleSteps = isMember
+    ? [memberBalanceStep, ...steps.slice(1)]
+    : steps;
   return (
     <main className="mx-auto max-w-4xl space-y-7 px-4 py-8 sm:px-6">
       <nav
@@ -137,7 +151,7 @@ export function GettingStartedGuide() {
         </p>
       </header>
       <ol className="space-y-4">
-        {steps.map((step, index) => (
+        {visibleSteps.map((step, index) => (
           <li
             key={tr(step.title)}
             className="flex gap-3 rounded-xl border bg-card p-4 sm:gap-4 sm:p-6"

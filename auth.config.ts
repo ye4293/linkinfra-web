@@ -7,6 +7,7 @@ import { Account, Session, User as NextAuthUser } from 'next-auth';
 import { AFF_COOKIE_NAME, sanitizeAffCode } from '@/lib/aff-code';
 import { resolveOAuthLoginPayload } from '@/lib/oauth-login-payload';
 import { getOAuthProviderConfig } from '@/lib/oauth-provider-config';
+import { toParentId } from '@/lib/team';
 
 /**
  * 取出落地页存下的邀请码，拼成后端登录接口要的 query。
@@ -84,6 +85,7 @@ interface User extends NextAuthUser {
   display_name?: string;
   role?: number;
   accessToken?: string;
+  parentId?: number;
 }
 
 // 扩展 JWT 类型
@@ -211,7 +213,9 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
             display_name: userLogin.data.display_name,
             email: userLogin.data.email,
             role: userLogin.data.role,
-            accessToken: userLogin.data.access_token
+            accessToken: userLogin.data.access_token,
+            // 所属主账号的 id，主账号自己是 0。成员账号（子用户）据此隐藏充值和团队管理的入口。
+            parentId: toParentId(userLogin.data.parent_id)
             // password: credentials?.password as string,
             // 'set-cookie': res.headers.get('set-cookie'),
             // ...loginData.data
@@ -379,6 +383,12 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
           token.accessToken =
             (user as User).accessToken ||
             (account as ExtendedAccount)?.userData?.access_token; // 添加访问令牌
+          // 只在登录时写入：归属在创建成员时确定，之后不会变。
+          // 席位数会变，不放进会话，运行时读 /api/user/self（lib/account-profile.ts）。
+          token.parentId = toParentId(
+            (user as User).parentId ??
+              (account as ExtendedAccount)?.userData?.parent_id
+          );
         }
         return token;
       },
@@ -391,6 +401,9 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
         sess.user.email = String(token.email);
         sess.user.role = token.role as number;
         sess.user.accessToken = token.accessToken as string;
+        // 这个字段上线之前签发的会话里没有它，读出来是 0（按主账号处理）；
+        // 这些会话要靠运行时读到的个人资料来识别成员账号。
+        sess.user.parentId = toParentId(token.parentId);
         return sess;
       }
     },

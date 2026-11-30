@@ -14,11 +14,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { signOut, useSession } from 'next-auth/react';
 import { useLocale } from '@/components/providers/locale-provider';
+import { useAccountAccess } from '@/hooks/use-account-access';
 
 export function UserNav() {
   const tr = useText();
   const { data: session, status } = useSession();
   const { t } = useLocale();
+  // 成员账号（子用户）不能充值，不显示充值入口
+  const { isMember } = useAccountAccess();
 
   // Still loading session - render nothing to avoid flash
   if (status === 'loading') {
@@ -74,9 +77,11 @@ export function UserNav() {
           <DropdownMenuItem asChild>
             <Link href="/dashboard/profile">{t.userMenu.profile}</Link>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href="/dashboard/topup">{t.userMenu.billing}</Link>
-          </DropdownMenuItem>
+          {!isMember && (
+            <DropdownMenuItem asChild>
+              <Link href="/dashboard/topup">{t.userMenu.billing}</Link>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem asChild>
             <Link href="/dashboard/setting/updateUser">
               {t.userMenu.settings}

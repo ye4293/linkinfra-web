@@ -22,7 +22,9 @@ export const searchParams = {
   x_response_id: parseAsString,
   type: parseAsString,
   start_timestamp: parseAsString,
-  end_timestamp: parseAsString
+  end_timestamp: parseAsString,
+  // 团队页面：按成员筛选（成员账号的 id）
+  member: parseAsString
 };
 
 export const searchParamsCache = createSearchParamsCache(searchParams);

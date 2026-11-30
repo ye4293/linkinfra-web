@@ -137,7 +137,18 @@ export const navItems: NavItem[] = [
     href: '/dashboard/topup',
     icon: 'billing',
     label: 'topup',
-    roles: [1, 10, 100]
+    roles: [1, 10, 100],
+    // 成员账号的余额只来自主账号的划拨，不能充值、兑换、邀请
+    mainAccountOnly: true
+  },
+  {
+    title: 'Team',
+    href: '/dashboard/team',
+    icon: 'team',
+    label: 'team',
+    roles: [1, 10, 100],
+    mainAccountOnly: true,
+    requiresTeam: true
   },
   {
     title: 'Keys',

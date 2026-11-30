@@ -2,21 +2,21 @@
 import { DashboardNav } from '@/components/dashboard-nav';
 import { navItems } from '@/constants/data';
 import { useSidebar } from '@/hooks/useSidebar';
+import { useAccountAccess } from '@/hooks/use-account-access';
+import { visibleNavItems } from '@/lib/team';
 import { cn } from '@/lib/utils';
 import { ChevronLeft } from 'lucide-react';
-import { useSession } from 'next-auth/react';
 
 type SidebarProps = {
   className?: string;
 };
 
 export default function Sidebar({ className }: SidebarProps) {
-  const { data: session } = useSession();
+  const access = useAccountAccess();
   const { isMinimized, toggle } = useSidebar();
 
-  const filterNavItems = navItems.filter((item) => {
-    return item.roles?.includes((session?.user as any)?.role as number);
-  });
+  // 按角色过滤，另外去掉成员账号不能用的项（充值、团队管理）
+  const filterNavItems = visibleNavItems(navItems, access);
 
   const handleToggle = () => {
     toggle();

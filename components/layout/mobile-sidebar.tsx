@@ -2,9 +2,10 @@
 import { DashboardNav } from '@/components/dashboard-nav';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { navItems } from '@/constants/data';
+import { useAccountAccess } from '@/hooks/use-account-access';
+import { visibleNavItems } from '@/lib/team';
 import { MenuIcon } from 'lucide-react';
 import { useState } from 'react';
-import { useSession } from 'next-auth/react';
 
 // import { Playlist } from "../data/playlists";
 
@@ -13,10 +14,8 @@ interface SidebarProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 export function MobileSidebar({ className }: SidebarProps) {
-  const { data: session } = useSession();
-  const filterNavItems = navItems.filter((item) => {
-    return item.roles?.includes((session?.user as any)?.role as number);
-  });
+  const access = useAccountAccess();
+  const filterNavItems = visibleNavItems(navItems, access);
   const [open, setOpen] = useState(false);
   return (
     <>

@@ -10,6 +10,10 @@ export interface NavItem {
   description?: string;
   children?: NavItem[];
   roles?: number[];
+  /** 成员账号（子用户）看不到这一项。 */
+  mainAccountOnly?: boolean;
+  /** 只在可以管理团队时显示：主账号，并且有席位或者名下已经有成员。 */
+  requiresTeam?: boolean;
 }
 
 export interface NavItemWithChildren extends NavItem {

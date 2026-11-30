@@ -9,6 +9,7 @@ import PaymentSection from '../payment-section';
 import PaymentSuccessIndicator from '../payment-success-indicator';
 import InviteCard from '../invite-card';
 import TransactionHistory from '../transaction-history';
+import MemberBillingNotice from '../member-billing-notice';
 import { BadgeDollarSign, CreditCard, Gift, Wallet } from 'lucide-react';
 
 const breadcrumbItems = [
@@ -30,6 +31,23 @@ export default async function TopupPage({ paid }: { paid?: string }) {
     }
   );
   const { data: userData } = await userRes.json();
+
+  // 成员账号（子用户）的余额只来自主账号的划拨。菜单里已经没有这个入口，
+  // 直接打开地址时显示说明，不显示充值、兑换码和邀请。
+  if (Number(userData?.parent_id) > 0) {
+    return (
+      <PageContainer scrollable>
+        <div className="space-y-6 pb-8">
+          <div className="space-y-2">
+            <Breadcrumbs items={breadcrumbItems} />
+            <Separator />
+          </div>
+          <MemberBillingNotice quota={userData?.quota || 0} />
+        </div>
+      </PageContainer>
+    );
+  }
+
   const admin = [10, 100].includes(Number(session?.user?.role));
   let rechargeAmount = 0;
   if (admin) {

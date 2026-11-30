@@ -38,7 +38,8 @@ import {
   Share2,
   FlaskConical,
   Palette,
-  Activity
+  Activity,
+  Users
 } from 'lucide-react';
 
 export type Icon = LucideIcon;
@@ -116,5 +117,6 @@ export const Icons = {
   file: File,
   chart: BarChart3,
   playground: FlaskConical,
-  store: Store
+  store: Store,
+  team: Users
 };
