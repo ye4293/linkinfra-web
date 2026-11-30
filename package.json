@@ -18,6 +18,7 @@
     "test:channel-ratios": "node --test scripts/test-channel-ratios.cjs",
     "test:oauth-login": "node --test scripts/test-oauth-login.cjs",
     "test:log-tokens": "node --test scripts/test-log-tokens.cjs",
+    "test:team": "node --test scripts/test-team.cjs scripts/test-account-profile.cjs",
     "format": "prettier . --write",
     "prepare": "husky"
   },
