@@ -1613,6 +1613,280 @@ await section('管理员：等级配置里的团队席位', async () => {
   );
 });
 
+await section(
+  '管理员：改余额（包括改成 0），不覆盖表单打开之后的余额变化',
+  async () => {
+    const balanceInput = `__q.all('input[type=number]')[0]`;
+    const adjustInput = `document.querySelector('input[placeholder="+10 or -5"]')`;
+    const save = `__q.byText('button[type=submit]', 'Save')`;
+    const quotaOf = async (id) => (await adminUser(id)).quota;
+    const lastSave = () => {
+      const request = admin.requests
+        .filter(
+          ([method, url]) =>
+            method === 'PUT' && new URL(url).pathname === '/api/user'
+        )
+        .pop();
+      return request ? JSON.parse(request[2]) : null;
+    };
+    const openForm = async (expected) => {
+      await admin.goto(`${WEB}/dashboard/user/${plainId}`);
+      await admin.wait(
+        `${balanceInput}?.value === '${expected}'`,
+        '表单里的余额是 ' + expected
+      );
+    };
+    // 准备：plain 有 3 美元（用的就是按差额调整的接口）
+    const start = await quotaOf(plainId);
+    check(
+      (
+        await api('PUT', '/api/user/', rootToken, {
+          id: plainId,
+          quota_delta: 3 * DOLLAR - start
+        })
+      ).ok,
+      '（准备）把 plain 的余额调到 3 美元'
+    );
+    check((await quotaOf(plainId)) === 3 * DOLLAR, '（准备）余额是 3 美元');
+
+    // 1. 没有改余额：不提交余额。表单打开之后到账的钱不会被盖掉。
+    await openForm('3.00');
+    await api('PUT', '/api/user/', rootToken, {
+      id: plainId,
+      quota_delta: 2 * DOLLAR
+    });
+    await admin.fill(
+      `document.querySelector('input[name=display_name]')`,
+      'Plain One'
+    );
+    admin.requests.length = 0;
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    let sent = lastSave();
+    check(
+      sent && !('quota' in sent) && !('quota_delta' in sent),
+      '没有改余额时不提交 quota 和 quota_delta',
+      sent && Object.keys(sent)
+    );
+    check(
+      (await quotaOf(plainId)) === 5 * DOLLAR,
+      '表单打开之后到账的 2 美元还在（5 美元）',
+      await quotaOf(plainId)
+    );
+    check(
+      (await adminUser(plainId)).display_name === 'Plain One',
+      '显示名已改'
+    );
+
+    // 2. 改了余额：按差额。表单里从 5 改成 4（少 1），这期间又到账 2：结果是 6，不是 4。
+    await openForm('5.00');
+    await api('PUT', '/api/user/', rootToken, {
+      id: plainId,
+      quota_delta: 2 * DOLLAR
+    });
+    await admin.fill(balanceInput, '4');
+    admin.requests.length = 0;
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    sent = lastSave();
+    check(
+      sent && sent.quota === 4 * DOLLAR && sent.quota_delta === -DOLLAR,
+      '同时提交最终值（4 美元）和差额（-1 美元）',
+      sent && [sent.quota, sent.quota_delta]
+    );
+    check(
+      (await quotaOf(plainId)) === 6 * DOLLAR,
+      '余额是 7 - 1 = 6 美元，这期间到账的没有被盖掉',
+      await quotaOf(plainId)
+    );
+    await waitToast(admin, 'Balance is now $6.00.');
+    check(true, '提示里是调整之后实际的余额');
+
+    // 3. 改成 0（原来改不了）
+    await openForm('6.00');
+    await admin.fill(balanceInput, '0');
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    check(
+      (await quotaOf(plainId)) === 0,
+      '把余额改成 0 生效了',
+      await quotaOf(plainId)
+    );
+
+    // 4. 用“调整”那个输入框加 2.5
+    await openForm('0.00');
+    await admin.fill(adjustInput, '2.5');
+    await admin.click(`__q.byText('button', 'Apply')`);
+    await admin.wait(`${balanceInput}.value === '2.50'`, '余额输入框变成 2.50');
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    check(
+      (await quotaOf(plainId)) === 2.5 * DOLLAR,
+      '相对调整 +2.5 生效',
+      await quotaOf(plainId)
+    );
+
+    // 5. 改成比现在还多的扣减：表单打开时是 2.5，这期间被花掉 2，改成 0 → 扣到 0 为止，不会变成负数
+    await openForm('2.50');
+    await api('PUT', '/api/user/', rootToken, {
+      id: plainId,
+      quota_delta: -2 * DOLLAR
+    });
+    await admin.fill(balanceInput, '0');
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    check(
+      (await quotaOf(plainId)) === 0,
+      '余额这期间变少了：扣到 0 为止，没有变成负数',
+      await quotaOf(plainId)
+    );
+    // 管理日志里记的是每次实际改动的差额
+    const logs = (
+      await api(
+        'GET',
+        `/api/log/?page=1&pagesize=20&username=plain&type=3`,
+        rootToken
+      )
+    ).data.list.map((log) => log.content);
+    check(
+      logs.some(
+        (content) =>
+          content.startsWith('Admin adjusted user quota by -') &&
+          content.includes('(from')
+      ),
+      '管理日志里有按差额调整的记录',
+      logs.slice(0, 3)
+    );
+
+    // 6. 保存结果不明：后端已经处理完了，响应没有回到页面。那次调整生效了一次；
+    //    页面不会自己再提交，把余额输入框重置成当前的余额。
+    await api('PUT', '/api/user/', rootToken, {
+      id: plainId,
+      quota_delta: 3 * DOLLAR
+    });
+    await openForm('3.00');
+    await admin.fill(balanceInput, '2');
+    let restore = await admin.failRequests('*/api/user', 'PUT', 'Response');
+    await admin.click(save);
+    await waitToast(
+      admin,
+      'The save could not be confirmed. The balance field now shows the current balance ($2.00).'
+    );
+    check((await restore()) === 1, '（准备）保存的请求到了后端，响应被拦掉了');
+    check(
+      (await quotaOf(plainId)) === 2 * DOLLAR,
+      '响应丢了，但调整已经生效：余额是 2 美元',
+      await quotaOf(plainId)
+    );
+    check(
+      (await admin.js('location.pathname')) === `/dashboard/user/${plainId}` &&
+        (await admin.js(`${balanceInput}.value`)) === '2.00',
+      '页面留在表单上，余额输入框显示当前的余额'
+    );
+    // 再点保存：没有余额的改动可提交，不会调整第二次
+    admin.requests.length = 0;
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    sent = lastSave();
+    check(
+      sent && !('quota' in sent) && !('quota_delta' in sent),
+      '再点保存时不带余额的改动',
+      sent && Object.keys(sent)
+    );
+    check(
+      (await quotaOf(plainId)) === 2 * DOLLAR,
+      '余额没有被调整第二次',
+      await quotaOf(plainId)
+    );
+
+    // 7. 保存结果不明：请求根本没有到后端。余额没有变，输入框回到当前的余额，
+    //    管理员填的数被丢掉（不是悄悄留着等下一次提交）。
+    await openForm('2.00');
+    await admin.fill(balanceInput, '1');
+    restore = await admin.failRequests('*/api/user', 'PUT', 'Request');
+    await admin.click(save);
+    await waitToast(
+      admin,
+      'The save could not be confirmed. The balance field now shows the current balance ($2.00).'
+    );
+    await restore();
+    check(
+      (await quotaOf(plainId)) === 2 * DOLLAR &&
+        (await admin.js(`${balanceInput}.value`)) === '2.00',
+      '请求没有到后端：余额没有变，输入框回到 2.00',
+      [await quotaOf(plainId), await admin.js(`${balanceInput}.value`)]
+    );
+    // 管理员看过之后重新填：只调整一次
+    await admin.fill(balanceInput, '1');
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    check(
+      (await quotaOf(plainId)) === DOLLAR,
+      '重新填了之后保存：余额是 1 美元',
+      await quotaOf(plainId)
+    );
+
+    // 8. 后端明确拒绝（这里是显示名太长）：余额没有动，表单保持原样，改对之后只调整一次
+    await openForm('1.00');
+    await admin.fill(balanceInput, '4');
+    await admin.fill(
+      `document.querySelector('input[name=display_name]')`,
+      'A display name that is far too long'
+    );
+    await admin.click(save);
+    await admin.wait(
+      `__q.toasts().some((t) => t.startsWith('Invalid input'))`,
+      '后端拒绝的提示'
+    );
+    check(
+      (await quotaOf(plainId)) === DOLLAR &&
+        (await admin.js(`${balanceInput}.value`)) === '4',
+      '被拒绝时余额没有动，输入框里还是管理员填的 4',
+      [await quotaOf(plainId), await admin.js(`${balanceInput}.value`)]
+    );
+    await admin.fill(
+      `document.querySelector('input[name=display_name]')`,
+      'Plain One'
+    );
+    await admin.click(save);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    check(
+      (await quotaOf(plainId)) === 4 * DOLLAR,
+      '改对之后保存：余额是 4 美元，只调整了一次',
+      await quotaOf(plainId)
+    );
+    // 把余额还原成 0，后面的章节按没有余额的 plain 写
+    await api('PUT', '/api/user/', rootToken, {
+      id: plainId,
+      quota_delta: -4 * DOLLAR
+    });
+  }
+);
+
 await section('席位被调低之后，已有的成员仍然可以管理', async () => {
   check(
     (

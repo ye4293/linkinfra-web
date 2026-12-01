@@ -137,12 +137,16 @@ export class Page {
     this.errors = [];
     /** 状态码 >= 400 的响应：[status, method, url]。 */
     this.failures = [];
-    /** 发出的请求：[method, url]。 */
+    /** 发出的请求：[method, url, 请求体]。 */
     this.requests = [];
+    /** 其他 DevTools 事件的处理函数，按事件名。 */
+    this.eventHandlers = new Map();
     const methods = new Map();
     browser.listeners.add((message) => {
       if (message.sessionId !== sessionId) return;
       const { method, params } = message;
+      const handler = this.eventHandlers.get(method);
+      if (handler) handler(params);
       if (method === 'Runtime.exceptionThrown')
         this.errors.push(
           'exception: ' +
@@ -159,7 +163,11 @@ export class Page {
         );
       else if (method === 'Network.requestWillBeSent') {
         methods.set(params.requestId, params.request.method);
-        this.requests.push([params.request.method, params.request.url]);
+        this.requests.push([
+          params.request.method,
+          params.request.url,
+          params.request.postData
+        ]);
       } else if (
         method === 'Network.responseReceived' &&
         params.response.status >= 400
@@ -174,6 +182,44 @@ export class Page {
 
   send(method, params = {}) {
     return this.browser.send(method, params, this.sessionId);
+  }
+
+  /**
+   * 让匹配的请求失败，模拟网络出错。返回一个函数，调用它恢复正常。
+   *
+   * stage 是 'Request'（请求没有发出去，服务端没有收到）或 'Response'
+   * （服务端已经处理完，响应没有回到页面）。urlPattern 是 DevTools 的通配写法，
+   * 只有 method 相同的请求才失败，其余的照常放行。
+   */
+  async failRequests(urlPattern, method, stage) {
+    let failed = 0;
+    this.eventHandlers.set('Fetch.requestPaused', (params) => {
+      const matches = params.request.method === method;
+      if (matches) failed++;
+      // 停在响应阶段的请求带着响应的状态码（或者出错的原因），放行时用的命令不一样
+      const atResponse =
+        params.responseStatusCode !== undefined ||
+        params.responseErrorReason !== undefined;
+      // 这里的错误只可能是页面已经跳走、请求不在了，不影响结果
+      const done = matches
+        ? this.send('Fetch.failRequest', {
+            requestId: params.requestId,
+            errorReason: 'ConnectionReset'
+          })
+        : this.send(
+            atResponse ? 'Fetch.continueResponse' : 'Fetch.continueRequest',
+            { requestId: params.requestId }
+          );
+      done.catch(() => {});
+    });
+    await this.send('Fetch.enable', {
+      patterns: [{ urlPattern, requestStage: stage }]
+    });
+    return async () => {
+      await this.send('Fetch.disable');
+      this.eventHandlers.delete('Fetch.requestPaused');
+      return failed;
+    };
   }
 
   async setViewport(width, height, mobile = false) {

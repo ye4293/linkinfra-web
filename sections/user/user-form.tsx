@@ -109,6 +109,8 @@ interface ParamsOption extends Omit<Partial<UserSelf>, 'sub_user_seats'> {
   email?: string;
   channel_ratios?: string;
   sub_user_seats?: number | string;
+  /** 余额相对表单打开时的差额（额度单位）。新后端按它调整余额，旧后端不认识、只看 quota。 */
+  quota_delta?: number;
 }
 
 export default function UserForm() {
@@ -121,6 +123,12 @@ export default function UserForm() {
   const [groupOptions, setGroupOptions] = useState<string[]>([]);
 
   const [dollarDisplay, setDollarDisplay] = useState('0');
+  // 表单打开时读到的余额（额度单位）。保存时提交的是相对它的差额：按读到的余额整个覆盖的话，
+  // 表单打开期间发生的充值、扣费和划拨会被盖掉。
+  const [baseQuota, setBaseQuota] = useState<number | null>(null);
+  // 一次带着余额改动的保存失败之后，没能重新读到当前的余额：不知道那次改动有没有生效，
+  // 这时不能再按旧的差额提交。
+  const [balanceUnknown, setBalanceUnknown] = useState(false);
   const [adjustAmount, setAdjustAmount] = useState('');
   const [activeTab, setActiveTab] = useState('basic');
 
@@ -178,6 +186,7 @@ export default function UserForm() {
             keepDefaultValues: false
           });
           setDollarDisplay(quotaToDollars(data.quota || 0).toFixed(2));
+          setBaseQuota(data.quota || 0);
         }
       } catch (error) {
         console.error('Error loading user:', error);
@@ -239,14 +248,15 @@ export default function UserForm() {
       return;
     }
 
-    const currentDollars = parseFloat(dollarDisplay) || 0;
-    const newDollars = currentDollars + amount;
-    if (newDollars < 0) {
+    // 在表单里的余额（额度单位的整数）上加减，不用输入框里四舍五入到分的显示值：
+    // 余额有不足一分钱的零头时，按显示值算会让实际的调整额偏差最多半分钱。
+    const newQuota = (form.getValues('quota') ?? 0) + dollarsToQuota(amount);
+    if (newQuota < 0) {
       toast.error('Balance cannot go below zero.');
       return;
     }
 
-    const newQuota = dollarsToQuota(newDollars);
+    const newDollars = quotaToDollars(newQuota);
     form.setValue('quota', newQuota);
     setDollarDisplay(newDollars.toFixed(2));
     setAdjustAmount('');
@@ -291,18 +301,98 @@ export default function UserForm() {
       delete params.channel_ratios;
       delete params.sub_user_seats;
     }
-    const res = await fetch(`/api/user`, {
-      method: params.id ? 'PUT' : 'POST',
-      body: JSON.stringify(params),
-      credentials: 'include'
-    });
-    const { success, message } = await res.json();
-    if (success) {
+    // 余额：没有改就不提交（原来是每次都把读到的余额带回去，会盖掉这期间的变化）。
+    // 改了就同时提交最终值和差额：新后端按差额调整，旧后端不认识 quota_delta、照旧用 quota。
+    let quotaChanged = false;
+    if (!isCreate) {
+      const finalQuota = values.quota ?? 0;
+      if (baseQuota === null || finalQuota === baseQuota) {
+        delete params.quota;
+      } else {
+        quotaChanged = true;
+        params.quota = finalQuota;
+        params.quota_delta = finalQuota - baseQuota;
+      }
+    }
+    if (balanceUnknown) {
+      toast.error(
+        'Reload this page to check the current balance before saving again.'
+      );
+      return;
+    }
+    // 三种结果：saved 保存成功；rejected 后端明确拒绝了（HTTP 200、success 为 false），
+    // 这时余额没有被动过（后端把调整余额放在最后一步）；unknown 其余的情况
+    // （请求出错、超时、代理报错、响应读不出来），不知道这次保存有没有生效。
+    let outcome: 'saved' | 'rejected' | 'unknown' = 'unknown';
+    let message = '';
+    let savedQuota: unknown;
+    try {
+      const res = await fetch(`/api/user`, {
+        method: params.id ? 'PUT' : 'POST',
+        body: JSON.stringify(params),
+        credentials: 'include'
+      });
+      const body = await res.json();
+      if (res.ok && body?.success === true) {
+        outcome = 'saved';
+        savedQuota = body.data?.quota;
+      } else if (res.ok && body?.success === false) {
+        outcome = 'rejected';
+        message = typeof body.message === 'string' ? body.message : '';
+      }
+    } catch {
+      // 结果不明
+    }
+    if (outcome === 'saved') {
+      // 新后端返回调整之后的余额：表单打开期间余额变过的话，它和输入框里的数不一样
+      if (quotaChanged && typeof savedQuota === 'number') {
+        toast.success(`Balance is now ${renderQuota(savedQuota)}.`);
+      }
       router.push('/dashboard/user');
       router.refresh();
-    } else {
-      toast.error(message);
+      return;
     }
+    if (outcome === 'rejected') {
+      toast.error(message || 'Save failed. Please try again.');
+      return;
+    }
+    if (quotaChanged) await resyncBalance();
+    else toast.error('Save failed. Please try again.');
+  }
+
+  // 一次带着余额改动的保存结果不明：那次调整可能已经生效，也可能没有。
+  // 不能原样再提交一次（生效过的话会调整两次），也不能按“最终值减去新读到的余额”重算
+  // （这期间到账的钱会被当成要扣掉的差额）。所以读出当前的余额，把余额输入框重置成它，
+  // 由管理员看过之后决定还要不要再调整。
+  async function resyncBalance() {
+    try {
+      const res = await fetch(`/api/user/${userId}`, {
+        credentials: 'include'
+      });
+      const body = await res.json();
+      const current = body?.data?.quota;
+      if (res.ok && body?.success === true && typeof current === 'number') {
+        setBaseQuota(current);
+        setUserData((user) => (user ? { ...user, quota: current } : user));
+        form.setValue('quota', current);
+        setDollarDisplay(quotaToDollars(current).toFixed(2));
+        setAdjustAmount('');
+        toast.error(
+          `The save could not be confirmed. The balance field now shows the current balance (${renderQuota(
+            current
+          )}). Check it and apply your change again if it is still needed.`,
+          { duration: 15000 }
+        );
+        return;
+      }
+    } catch {
+      // 走到下面
+    }
+    setBalanceUnknown(true);
+    toast.error(
+      'The save could not be confirmed and the current balance could not be read. Reload this page before saving again.',
+      { duration: 15000 }
+    );
   }
 
   return (
@@ -488,7 +578,9 @@ export default function UserForm() {
                           <h2 className="text-sm font-semibold">Balance</h2>
                           <p className="text-xs text-muted-foreground">
                             Set the final balance or apply a relative
-                            adjustment.
+                            adjustment. Saved as a change from the balance shown
+                            when this page loaded, so top-ups and usage in the
+                            meantime are kept. It cannot go below zero.
                           </p>
                         </div>
                       </div>

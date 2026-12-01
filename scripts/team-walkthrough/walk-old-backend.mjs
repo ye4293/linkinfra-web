@@ -226,7 +226,21 @@ await section('管理员：用户和等级的表单照常保存', async () => {
     `document.querySelector('input[name=display_name]')`,
     'User 1'
   );
-  await admin.click(`__q.byText('button[type=submit]', 'Save')`);
+  const save = `__q.byText('button[type=submit]', 'Save')`;
+  const balanceInput = `__q.all('input[type=number]')[0]`;
+  const lastSave = () => {
+    const request = admin.requests
+      .filter(
+        ([method, url]) =>
+          method === 'PUT' && new URL(url).pathname === '/api/user'
+      )
+      .pop();
+    return request ? JSON.parse(request[2]) : null;
+  };
+  const quotaNow = async () =>
+    (await api('GET', '/api/user/' + userId, rootToken)).data.quota;
+  admin.requests.length = 0;
+  await admin.click(save);
   await admin.wait(`location.pathname === '/dashboard/user'`, '保存后回到列表');
   const after = (await api('GET', '/api/user/' + userId, rootToken)).data;
   check(
@@ -235,6 +249,42 @@ await section('管理员：用户和等级的表单照常保存', async () => {
       after.group === before.group,
     '显示名已改，余额和分组不变',
     after
+  );
+  let sent = lastSave();
+  check(
+    sent && !('quota' in sent) && !('quota_delta' in sent),
+    '没有改余额时不提交余额',
+    sent && Object.keys(sent)
+  );
+
+  // 改余额：旧后端不认识 quota_delta，照旧按 quota 整个覆盖
+  await admin.goto(`${WEB}/dashboard/user/${userId}`);
+  await admin.wait(`${balanceInput}?.value === '3.00'`, '表单里的余额是 3.00');
+  await admin.fill(balanceInput, '4');
+  admin.requests.length = 0;
+  await admin.click(save);
+  await admin.wait(`location.pathname === '/dashboard/user'`, '保存后回到列表');
+  sent = lastSave();
+  check(
+    sent && sent.quota === 4 * DOLLAR && sent.quota_delta === DOLLAR,
+    '改了余额时同时提交最终值和差额',
+    sent && [sent.quota, sent.quota_delta]
+  );
+  check(
+    (await quotaNow()) === 4 * DOLLAR,
+    '旧后端照旧按 quota 覆盖：余额是 4 美元',
+    await quotaNow()
+  );
+  // 改成 0：旧后端写不进去，这是后端原有的问题，要等后端升级
+  await admin.goto(`${WEB}/dashboard/user/${userId}`);
+  await admin.wait(`${balanceInput}?.value === '4.00'`, '表单里的余额是 4.00');
+  await admin.fill(balanceInput, '0');
+  await admin.click(save);
+  await admin.wait(`location.pathname === '/dashboard/user'`, '保存后回到列表');
+  check(
+    (await quotaNow()) === 4 * DOLLAR,
+    '旧后端上把余额改成 0 仍然不生效（后端升级之后才修好）',
+    await quotaNow()
   );
 
   await admin.goto(WEB + '/dashboard/setting/discount');
