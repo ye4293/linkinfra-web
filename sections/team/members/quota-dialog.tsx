@@ -23,7 +23,7 @@ import {
   dollarsToQuota,
   formatQuota
 } from '@/lib/team';
-import { QuotaMoveResult, moveMemberQuota } from '../api';
+import { QuotaMoveResult, moveMemberQuota, ownBalance } from '../api';
 
 interface Props {
   /** allocate：主账号 → 成员；reclaim：成员 → 主账号。 */
@@ -35,6 +35,8 @@ interface Props {
   ownerQuota: number | null;
   quotaPerUnit: number;
   onDone: (result: QuotaMoveResult) => void;
+  /** 这次请求可能已经生效、只是不知道结果时调用：页面重新读主账号的余额。 */
+  onUncertain: () => void;
 }
 
 /** 向成员划拨余额，或者从成员收回余额。金额按美元输入，提交时换算成额度单位。 */
@@ -44,14 +46,19 @@ export function QuotaDialog({
   onClose,
   ownerQuota,
   quotaPerUnit,
-  onDone
+  onDone,
+  onUncertain
 }: Props) {
   const tr = useText();
   const [amount, setAmount] = useState('');
   const [all, setAll] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  // text 是英文文案（同时是 interface-zh.json 的 key），values 填进其中的 {占位符}
+  const [failure, setFailure] = useState<{
+    text: string;
+    values?: Record<string, string | number>;
+  } | null>(null);
 
   const memberId = member?.id;
   useEffect(() => {
@@ -90,7 +97,26 @@ export function QuotaDialog({
     });
     setSaving(false);
     if (!result.ok) {
-      setFailure(result.message);
+      if (result.uncertain) {
+        // 这一次可能已经搬过了。清空输入框（不让同一个数原样再提交一次），把主账号现在的余额
+        // 读出来写进提示里，页面重新读成员列表，由主账号核对之后再决定。
+        setAmount('');
+        setAll(false);
+        onUncertain();
+        const balance = await ownBalance();
+        setFailure(
+          balance.ok
+            ? {
+                text: 'The request may or may not have been applied: its result did not come back. Your balance now shows {amount}. Check the member list before trying again.',
+                values: { amount: formatQuota(balance.data, quotaPerUnit) }
+              }
+            : {
+                text: 'The request may or may not have been applied: its result did not come back. Reload this page and check the member list before trying again.'
+              }
+        );
+        return;
+      }
+      setFailure({ text: result.message });
       return;
     }
     toast.success(
@@ -204,7 +230,9 @@ export function QuotaDialog({
 
             {failure && (
               <Alert variant="destructive">
-                <AlertDescription>{tr(failure)}</AlertDescription>
+                <AlertDescription>
+                  {tr(failure.text, failure.values)}
+                </AlertDescription>
               </Alert>
             )}
           </div>

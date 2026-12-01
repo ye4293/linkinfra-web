@@ -239,6 +239,16 @@ await section('管理员：用户和等级的表单照常保存', async () => {
   };
   const quotaNow = async () =>
     (await api('GET', '/api/user/' + userId, rootToken)).data.quota;
+  // 这一段之前用管理员接口设置过余额，那次本来就会写一条管理日志；这里只比较保存前后新增的。
+  const quotaLogs = async () =>
+    (
+      await api(
+        'GET',
+        `/api/log/?page=1&pagesize=20&username=user1&type=3`,
+        rootToken
+      )
+    ).data.list.map((log) => log.content);
+  const logsBefore = await quotaLogs();
   admin.requests.length = 0;
   await admin.click(save);
   await admin.wait(`location.pathname === '/dashboard/user'`, '保存后回到列表');
@@ -251,10 +261,20 @@ await section('管理员：用户和等级的表单照常保存', async () => {
     after
   );
   let sent = lastSave();
+  // 旧后端不认识 quota_delta，把请求里没有 quota 当成 0：余额不会变，但会写一条“改成了 $0”的日志。
+  // 所以对这个后端要照旧把余额带回去，不带 quota_delta（请求与改之前完全一样）。
   check(
-    sent && !('quota' in sent) && !('quota_delta' in sent),
-    '没有改余额时不提交余额',
-    sent && Object.keys(sent)
+    sent && sent.quota === 3 * DOLLAR && !('quota_delta' in sent),
+    '没有改余额时照旧带回去，不带差额',
+    sent && [sent.quota, sent.quota_delta]
+  );
+  const logsAfter = await quotaLogs();
+  check(
+    !logsAfter
+      .slice(0, logsAfter.length - logsBefore.length)
+      .some((content) => content.startsWith('Admin changed user quota')),
+    '没有改余额时没有多出“余额改成了 $0”这样的日志',
+    logsAfter.slice(0, logsAfter.length - logsBefore.length)
   );
 
   // 改余额：旧后端不认识 quota_delta，照旧按 quota 整个覆盖

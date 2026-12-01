@@ -178,9 +178,7 @@ export function CreateMemberDialog({
                 >
                   {submitted && usernameError
                     ? tr(usernameError)
-                    : tr(
-                        "Up to 12 characters, no '@' or spaces. It cannot be changed later."
-                      )}
+                    : tr("Up to 12 characters, no '@' or spaces.")}
                 </p>
               </div>
 

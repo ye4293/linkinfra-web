@@ -382,9 +382,26 @@ export function generateMemberPassword(
 
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; message: string; status: number };
+  | {
+      ok: false;
+      message: string;
+      /** HTTP 状态；连请求都没有发出去（网络错误）时是 0。 */
+      status: number;
+      /** 拿不准这次请求有没有生效，调用方不能照提示原样重试。 */
+      uncertain?: boolean;
+    };
 
 export const GENERIC_REQUEST_ERROR = 'Request failed. Please try again.';
+
+/**
+ * 这个 HTTP 状态下拿不准请求有没有生效：
+ *   - 0：请求没有发出去，或者响应没有回来；
+ *   - 5xx：前端的代理连不上后端、读不出后端的响应，或者后端自己出错，这时后端可能已经处理完了。
+ * 4xx 和 HTTP 200 的业务错误是后端明确的拒绝，这一次没有生效。
+ */
+export function isUncertainStatus(status: number): boolean {
+  return status === 0 || status >= 500;
+}
 
 /**
  * 把一次接口调用的 HTTP 状态和响应体归一成成功或失败。
@@ -412,5 +429,10 @@ export function readApiResult<T>(status: number, body: unknown): ApiResult<T> {
   const message = candidates.find(
     (item): item is string => typeof item === 'string' && item.trim() !== ''
   );
-  return { ok: false, message: message ?? GENERIC_REQUEST_ERROR, status };
+  return {
+    ok: false,
+    message: message ?? GENERIC_REQUEST_ERROR,
+    status,
+    ...(isUncertainStatus(status) ? { uncertain: true } : {})
+  };
 }

@@ -3,13 +3,20 @@
 
 import {
   ApiResult,
-  GENERIC_REQUEST_ERROR,
   TeamMember,
   TeamSummary,
   TeamTransfer,
   readApiResult
 } from '@/lib/team';
 
+/**
+ * 失败的几种样子之分：
+ *   - 后端明确拒绝（HTTP 200 且 success 为 false，或者 4xx）：这一次没有生效，可以改了再提交；
+ *   - 状态码是 5xx：前端的代理在后端连不上、或者后端返回非 2xx 时都会给 5xx，所以可能已经生效了；
+ *   - 0：请求没有发出去，或者响应没有回来，同样可能已经生效。
+ * 后两种标成 uncertain（见 lib/team.ts 的 isUncertainStatus）：划拨这类操作不是幂等的，
+ * 照“请重试”再点一次可能做两次。
+ */
 async function call<T>(
   path: string,
   init?: RequestInit
@@ -25,7 +32,8 @@ async function call<T>(
       await response.json().catch(() => null)
     );
   } catch {
-    return { ok: false, message: GENERIC_REQUEST_ERROR, status: 0 };
+    // 请求没有发出去，或者响应没有回来
+    return readApiResult<T>(0, null);
   }
 }
 

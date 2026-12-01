@@ -508,6 +508,7 @@ export default function MembersView() {
           setOwnerQuota(result.owner_quota);
           void load();
         }}
+        onUncertain={() => void load()}
       />
       <EditMemberDialog
         member={dialog?.kind === 'edit' ? dialogMember : null}

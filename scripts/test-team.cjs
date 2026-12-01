@@ -514,7 +514,51 @@ test('API results are normalised for both direct and proxied responses', () => {
   for (const [status, body] of unknown)
     assert.deepEqual(
       team.readApiResult(status, body),
-      { ...generic, status },
+      // 5xx 时拿不准请求有没有生效（见下一个测试）
+      { ...generic, status, ...(status >= 500 ? { uncertain: true } : {}) },
       JSON.stringify([status, body])
     );
+});
+
+test('failures whose outcome is unknown are told apart from rejections', () => {
+  // 明确的拒绝：这一次没有生效，结果里没有 uncertain 这个字段
+  const rejections = [
+    [200, { success: false, message: 'Your balance is not enough.' }],
+    [
+      401,
+      { error: { success: false, message: 'Not signed in.' }, status: 401 }
+    ],
+    [403, { success: false, message: 'Not allowed.' }],
+    [429, { error: { success: false, message: 'Slow down.' }, status: 429 }],
+    [499, { success: false, message: 'Closed.' }]
+  ];
+  for (const [status, body] of rejections) {
+    const result = team.readApiResult(status, body);
+    assert.equal(result.ok, false, String(status));
+    assert.equal('uncertain' in result, false, String(status));
+    assert.equal(team.isUncertainStatus(status), false, String(status));
+  }
+  // 拿不准的：请求没有发出去或者响应没有回来（0），代理或后端出错（5xx）
+  assert.deepEqual(team.readApiResult(0, null), {
+    ok: false,
+    message: team.GENERIC_REQUEST_ERROR,
+    status: 0,
+    uncertain: true
+  });
+  for (const status of [500, 502, 503, 504, 599]) {
+    assert.equal(team.isUncertainStatus(status), true, String(status));
+    assert.deepEqual(
+      team.readApiResult(status, {
+        error: { success: false, message: 'Upstream said no.' },
+        status
+      }),
+      { ok: false, message: 'Upstream said no.', status, uncertain: true },
+      String(status)
+    );
+  }
+  // 成功的结果不带这个字段
+  assert.deepEqual(team.readApiResult(200, { success: true, data: 1 }), {
+    ok: true,
+    data: 1
+  });
 });

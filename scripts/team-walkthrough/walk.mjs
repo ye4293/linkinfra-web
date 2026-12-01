@@ -424,6 +424,8 @@ await section('主账号：划拨', async () => {
     '弹窗里显示两边的余额',
     text
   );
+  // 划拨结果不明时提示“可能已经搬过了”，不能让主账号照“请重试”再点一次
+  check(!text.includes('Please try again.'), '说明里没有“请重试”这类说法');
   check(
     !(await owner.js(`!!${inDialog('#quota-all')}`)),
     '划拨时没有“全部”这个选项'
@@ -463,6 +465,7 @@ await section('主账号：划拨', async () => {
     '连点两次确认按钮只划拨了一次',
     bobTransfers.data
   );
+
   await owner.wait(
     `(__q.cells('bob') || [])[2] === '$1.50'`,
     '列表里 bob 的余额变成 $1.50'
@@ -1879,10 +1882,37 @@ await section(
       '改对之后保存：余额是 4 美元，只调整了一次',
       await quotaOf(plainId)
     );
+    // 9. 连着点两次 Save（两次真实的鼠标点击，中间不等待）：差额不是幂等的，只能提交一次。
+    await openForm('4.00');
+    await admin.fill(balanceInput, '6');
+    const saveButton = await admin.js(`(() => {
+      const el = ${save};
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    admin.requests.length = 0;
+    await admin.mouse(saveButton.x, saveButton.y);
+    await admin.mouse(saveButton.x, saveButton.y);
+    await admin.wait(
+      `location.pathname === '/dashboard/user'`,
+      '保存后回到列表'
+    );
+    await sleep(500);
+    const saves = admin.requests.filter(
+      ([method, url]) =>
+        method === 'PUT' && new URL(url).pathname === '/api/user'
+    );
+    check(saves.length === 1, '连点两次 Save 只发出一次保存', saves.length);
+    check(
+      (await quotaOf(plainId)) === 6 * DOLLAR,
+      '余额只调整了一次：6 美元（两次的话是 8 美元）',
+      await quotaOf(plainId)
+    );
     // 把余额还原成 0，后面的章节按没有余额的 plain 写
     await api('PUT', '/api/user/', rootToken, {
       id: plainId,
-      quota_delta: -4 * DOLLAR
+      quota_delta: -6 * DOLLAR
     });
   }
 );
@@ -2333,6 +2363,74 @@ await section('充值记录：已退款的订单', async () => {
       (await cells(admin, 'walk_paid'))[actions] === '',
     '只有待支付的订单有 Complete 按钮',
     [await cells(admin, 'walk_pending'), await cells(admin, 'walk_paid')]
+  );
+});
+
+// ================================================================ 划拨的结果不明
+
+await section('主账号：划拨的结果不明', async () => {
+  // 这一段放在最后：它会多出两条流水，前面的章节按条数核对流水，不适合插在中间。
+  const created = await api('POST', '/api/sub-user/', ownerToken, {
+    username: 'dave',
+    password: 'dave-pass-1'
+  });
+  check(created.ok, '（准备）新建一个没有余额的成员 dave', created);
+  const daveId = created.data.id;
+  // 席位在删除成员那一节被调低过又改回来，页面需要重新读一次
+  await owner.goto(WEB + '/dashboard/team');
+  await owner.wait(`!!__q.row('dave')`, '成员列表里有 dave');
+  await rowAction(owner, 'dave', 'Allocate balance');
+  await owner.wait(
+    `__q.text(__q.dialog()).includes('Move balance from your account to dave.')`,
+    '划拨弹窗'
+  );
+  const ownerBefore = (await adminUser(ownerId)).quota;
+  await owner.fill(inDialog('#quota-amount'), '1');
+  const restoreAllocate = await owner.failRequests(
+    '*/api/sub-user/quota',
+    'POST',
+    'Response'
+  );
+  await owner.click(dialogButton('Allocate'));
+  await owner.wait(
+    `__q.text(__q.dialog()).includes('may or may not have been applied')`,
+    '结果不明的提示'
+  );
+  check(
+    (await restoreAllocate()) === 1,
+    '（准备）划拨的请求到了后端，响应被拦掉了'
+  );
+  check(
+    (await adminUser(daveId)).quota === DOLLAR,
+    '响应丢了，但划拨已经生效：dave 的余额是 $1.00',
+    (await adminUser(daveId)).quota
+  );
+  const text = await dialogText(owner);
+  check(
+    text.includes(`Your balance now shows ${usd(ownerBefore - DOLLAR)}`) &&
+      !text.includes('Please try again.'),
+    '提示里是主账号现在的余额，没有让人直接重试',
+    text
+  );
+  check(
+    (await owner.js(`${inDialog('#quota-amount')}.value`)) === '',
+    '输入框清空了，不会原样再提交一次'
+  );
+  await owner.click(dialogButton('Cancel'));
+  await noDialog(owner);
+  check(
+    (await adminUser(daveId)).quota === DOLLAR,
+    '关掉弹窗之后余额还是 $1.00（没有再划一次）',
+    (await adminUser(daveId)).quota
+  );
+  // 列表会重新读一次：dave 显示 $1.00
+  await owner.wait(
+    `(__q.cells('dave') || [])[2] === '$1.00'`,
+    '列表里 dave 的余额变成 $1.00'
+  );
+  check(
+    (await owner.js(`__q.cells('dave')`))[2] === '$1.00',
+    '列表里 dave 的余额是 $1.00'
   );
 });
 

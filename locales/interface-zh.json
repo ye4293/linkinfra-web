@@ -382,7 +382,7 @@
   "Their API keys and console access stop working immediately. Their balance stays with them, and you can enable the account again at any time.": "该成员的 API 密钥和控制台访问会立即失效。余额仍留在该账号上，可以随时重新启用。",
   "Members sign in with the username and password you set here. They use your pricing tier and spend only the balance you allocate to them.": "成员使用这里设置的用户名和密码登录，按你的等级计价，只能使用你划拨给他们的余额。",
   "Username": "用户名",
-  "Up to 12 characters, no '@' or spaces. It cannot be changed later.": "最多 12 个字符，不能包含 @ 和空格，创建后不能修改。",
+  "Up to 12 characters, no '@' or spaces.": "最多 12 个字符，不能包含 @ 和空格。",
   "Display name": "显示名",
   "Optional. Defaults to the username.": "选填，不填时使用用户名。",
   "Initial password": "初始密码",
@@ -423,7 +423,7 @@
   "The amount must be greater than 0.": "金额必须大于 0。",
   "The amount is too large.": "金额过大。",
   "Edit member": "修改成员",
-  "The username {name} cannot be changed.": "用户名 {name} 不能修改。",
+  "Change the display name of {name}.": "修改 {name} 的显示名。",
   "Up to 20 characters.": "最多 20 个字符。",
   "Display name updated.": "显示名已更新。",
   "Save": "保存",
@@ -489,5 +489,7 @@
   "The seat becomes free and the username can be used again.": "席位会空出来，用户名可以再次使用。",
   "{name} removed.": "已删除 {name}。",
   "{name} removed. {amount} returned to your balance.": "已删除 {name}，{amount} 已回到你的余额。",
-  "{name} removed. {amount} was charged to your balance for their overdraft.": "已删除 {name}，该成员的透支 {amount} 已从你的余额中扣除。"
+  "{name} removed. {amount} was charged to your balance for their overdraft.": "已删除 {name}，该成员的透支 {amount} 已从你的余额中扣除。",
+  "The request may or may not have been applied: its result did not come back. Your balance now shows {amount}. Check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。你的余额现在是 {amount}。请先核对成员列表，再决定要不要重试。",
+  "The request may or may not have been applied: its result did not come back. Reload this page and check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。请刷新页面并核对成员列表，再决定要不要重试。"
 }

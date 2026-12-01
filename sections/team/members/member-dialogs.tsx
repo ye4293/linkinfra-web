@@ -80,7 +80,7 @@ export function EditMemberDialog({ member, onClose, onSaved }: Props) {
           <DialogHeader>
             <DialogTitle>{tr('Edit member')}</DialogTitle>
             <DialogDescription>
-              {tr('The username {name} cannot be changed.', {
+              {tr('Change the display name of {name}.', {
                 name: member.username
               })}
             </DialogDescription>

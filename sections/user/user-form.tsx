@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -129,6 +129,11 @@ export default function UserForm() {
   // 一次带着余额改动的保存失败之后，没能重新读到当前的余额：不知道那次改动有没有生效，
   // 这时不能再按旧的差额提交。
   const [balanceUnknown, setBalanceUnknown] = useState(false);
+  // 一次保存从发出到有结果之前不能再提交第二次：带着余额改动的请求不是幂等的（按差额调整），
+  // 重复提交会调整两次。用 ref 是因为要在同一轮事件里同步地拦住第二次点击，state 只管按钮的样子。
+  // 保存成功之后一直锁到页面跳走。
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [adjustAmount, setAdjustAmount] = useState('');
   const [activeTab, setActiveTab] = useState('basic');
 
@@ -268,6 +273,7 @@ export default function UserForm() {
   };
 
   async function onSubmit(values: FormValues) {
+    if (savingRef.current) return;
     const params: ParamsOption = {
       ...userData,
       ...values,
@@ -303,11 +309,17 @@ export default function UserForm() {
     }
     // 余额：没有改就不提交（原来是每次都把读到的余额带回去，会盖掉这期间的变化）。
     // 改了就同时提交最终值和差额：新后端按差额调整，旧后端不认识 quota_delta、照旧用 quota。
+    //
+    // “没有改就不提交”只对认识 quota_delta 的后端这样做，用它返回 sub_user_seats 来识别。
+    // 旧版本的后端把请求里没有 quota 当成 quota 是 0：余额不会变，但会给这个用户写一条
+    // “余额改成了 $0”的日志。所以对旧后端照旧把余额带回去，请求和原来完全一样。
+    const backendAdjustsByDelta = typeof userData?.sub_user_seats === 'number';
     let quotaChanged = false;
     if (!isCreate) {
       const finalQuota = values.quota ?? 0;
       if (baseQuota === null || finalQuota === baseQuota) {
-        delete params.quota;
+        if (backendAdjustsByDelta) delete params.quota;
+        else params.quota = finalQuota;
       } else {
         quotaChanged = true;
         params.quota = finalQuota;
@@ -326,38 +338,48 @@ export default function UserForm() {
     let outcome: 'saved' | 'rejected' | 'unknown' = 'unknown';
     let message = '';
     let savedQuota: unknown;
+    savingRef.current = true;
+    setSaving(true);
     try {
-      const res = await fetch(`/api/user`, {
-        method: params.id ? 'PUT' : 'POST',
-        body: JSON.stringify(params),
-        credentials: 'include'
-      });
-      const body = await res.json();
-      if (res.ok && body?.success === true) {
-        outcome = 'saved';
-        savedQuota = body.data?.quota;
-      } else if (res.ok && body?.success === false) {
-        outcome = 'rejected';
-        message = typeof body.message === 'string' ? body.message : '';
+      try {
+        const res = await fetch(`/api/user`, {
+          method: params.id ? 'PUT' : 'POST',
+          body: JSON.stringify(params),
+          credentials: 'include'
+        });
+        const body = await res.json();
+        if (res.ok && body?.success === true) {
+          outcome = 'saved';
+          savedQuota = body.data?.quota;
+        } else if (res.ok && body?.success === false) {
+          outcome = 'rejected';
+          message = typeof body.message === 'string' ? body.message : '';
+        }
+      } catch {
+        // 结果不明
       }
-    } catch {
-      // 结果不明
-    }
-    if (outcome === 'saved') {
-      // 新后端返回调整之后的余额：表单打开期间余额变过的话，它和输入框里的数不一样
-      if (quotaChanged && typeof savedQuota === 'number') {
-        toast.success(`Balance is now ${renderQuota(savedQuota)}.`);
+      if (outcome === 'saved') {
+        // 新后端返回调整之后的余额：表单打开期间余额变过的话，它和输入框里的数不一样
+        if (quotaChanged && typeof savedQuota === 'number') {
+          toast.success(`Balance is now ${renderQuota(savedQuota)}.`);
+        }
+        router.push('/dashboard/user');
+        router.refresh();
+        return;
       }
-      router.push('/dashboard/user');
-      router.refresh();
-      return;
+      if (outcome === 'rejected') {
+        toast.error(message || 'Save failed. Please try again.');
+        return;
+      }
+      if (quotaChanged) await resyncBalance();
+      else toast.error('Save failed. Please try again.');
+    } finally {
+      // 保存成功的话不解锁：页面马上要跳走，跳走之前再点一次不应该再提交。
+      if (outcome !== 'saved') {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
-    if (outcome === 'rejected') {
-      toast.error(message || 'Save failed. Please try again.');
-      return;
-    }
-    if (quotaChanged) await resyncBalance();
-    else toast.error('Save failed. Please try again.');
   }
 
   // 一次带着余额改动的保存结果不明：那次调整可能已经生效，也可能没有。
@@ -578,9 +600,11 @@ export default function UserForm() {
                           <h2 className="text-sm font-semibold">Balance</h2>
                           <p className="text-xs text-muted-foreground">
                             Set the final balance or apply a relative
-                            adjustment. Saved as a change from the balance shown
-                            when this page loaded, so top-ups and usage in the
-                            meantime are kept. It cannot go below zero.
+                            adjustment. The balance is changed by the
+                            difference, so top-ups and usage in the meantime are
+                            kept. It cannot go below zero. Other fields (the
+                            tier and top-up totals) are still saved as they were
+                            when this page loaded.
                           </p>
                         </div>
                       </div>
@@ -780,7 +804,7 @@ export default function UserForm() {
                 <ArrowLeft className="mr-2 h-4 w-4" />
                 Go Back
               </Button>
-              <Button type="submit" className="sm:min-w-28">
+              <Button type="submit" className="sm:min-w-28" disabled={saving}>
                 <Save className="mr-2 h-4 w-4" />
                 Save
               </Button>
