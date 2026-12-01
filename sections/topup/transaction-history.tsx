@@ -56,7 +56,9 @@ const statusConfig: Record<
   success: { label: 'Paid', variant: 'default' },
   pending: { label: 'Pending', variant: 'secondary' },
   failed: { label: 'Failed', variant: 'destructive' },
-  expired: { label: 'Expired', variant: 'outline' }
+  expired: { label: 'Expired', variant: 'outline' },
+  // 全额退款之后的状态（后端在 Stripe 的退款事件里改的）。部分退款的订单仍然是 success。
+  refunded: { label: 'Refunded', variant: 'outline' }
 };
 
 /** Currency badge — uses the currency from the API response; may be empty before Stripe payment completes */
@@ -351,7 +353,9 @@ export default function TransactionHistory() {
                         >
                           {entrySummary
                             ? entrySummary
-                            : record.status === 'success'
+                            : // 已退款的订单当初也是支付回调入账的，入账方式照旧显示
+                            record.status === 'success' ||
+                              record.status === 'refunded'
                             ? 'Payment callback'
                             : '-'}
                         </TableCell>

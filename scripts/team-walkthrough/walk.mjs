@@ -2214,6 +2214,128 @@ await section('主账号：删除成员', async () => {
   });
 });
 
+// ================================================================ 充值记录
+
+await section('充值记录：已退款的订单', async () => {
+  // 充值订单要经过 Stripe 才建得出来，全额退款也是后端在 Stripe 的退款事件里把状态改成
+  // refunded 的，本地都走不到。这里把三笔订单直接写进临时库（字段照后端建单和入账时的写法），
+  // 看页面怎么显示后端的充值记录接口返回的状态。
+  const now = Math.floor(Date.now() / 1000);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path.join(current.run_dir, 'one-api.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  const insert = db.prepare(
+    `INSERT INTO top_ups (user_id, amount, money, trade_no, payment_method, currency, create_time, complete_time, status, other, receipt_url)
+     VALUES (?, ?, ?, ?, 'stripe', 'USD', ?, ?, ?, '', ?)`
+  );
+  const receipt = 'https://pay.example/receipt';
+  insert.run(
+    ownerId,
+    10,
+    9.7,
+    'walk_paid',
+    now - 300,
+    now - 290,
+    'success',
+    receipt
+  );
+  insert.run(
+    ownerId,
+    20,
+    19.4,
+    'walk_refunded',
+    now - 200,
+    now - 190,
+    'refunded',
+    receipt
+  );
+  insert.run(ownerId, 30, 30, 'walk_pending', now - 100, 0, 'pending', '');
+  db.close();
+
+  const fromBackend = (
+    await api('GET', '/api/user/topup/self?page=1&pagesize=10', ownerToken)
+  ).data;
+  check(
+    fromBackend.total === 3 &&
+      fromBackend.list
+        .map((row) => row.trade_no + ':' + row.status)
+        .join(' ') ===
+        'walk_pending:pending walk_refunded:refunded walk_paid:success',
+    '（准备）后端的充值记录接口返回这三笔订单，其中一笔的状态是 refunded',
+    fromBackend
+  );
+
+  await owner.goto(WEB + '/dashboard/topup');
+  await owner.wait(`!!__q.row('walk_refunded')`, '充值记录里出现已退款的订单');
+  const headers = await owner.js(`__q.headers()`);
+  const [statusColumn, entryColumn, paidColumn] = [
+    headers.indexOf('Status'),
+    headers.indexOf('Entry type'),
+    headers.indexOf('Amount paid')
+  ];
+  check(
+    statusColumn > 0 && entryColumn > 0 && paidColumn > 0,
+    '表头有 Amount paid、Status 和 Entry type',
+    headers
+  );
+  const cells = (page, trade) => page.js(`__q.cells(${JSON.stringify(trade)})`);
+  const refunded = await cells(owner, 'walk_refunded');
+  check(
+    refunded[statusColumn] === 'Refunded',
+    '全额退款的订单，状态显示 Refunded',
+    refunded
+  );
+  check(
+    refunded[entryColumn] === 'Payment callback' &&
+      refunded[paidColumn] === '$19.40',
+    '它的入账方式照旧显示 Payment callback，实付金额还在',
+    refunded
+  );
+  const paid = await cells(owner, 'walk_paid');
+  check(
+    paid[statusColumn] === 'Paid' && paid[entryColumn] === 'Payment callback',
+    '已支付的订单照旧显示 Paid',
+    paid
+  );
+  const pending = await cells(owner, 'walk_pending');
+  check(
+    pending[statusColumn] === 'Pending' && pending[entryColumn] === '-',
+    '待支付的订单照旧显示 Pending',
+    pending
+  );
+  // 表格在页面的下半部分，先滚到它再截图
+  await owner.js(
+    `__q.row('walk_refunded').scrollIntoView({ block: 'center' })`
+  );
+  await sleep(300);
+  await owner.screenshot(SHOTS + '/23-topup-history-refunded.png');
+
+  // 管理员看到的是所有人的订单，多一列用户和一列操作：已退款的订单没有 Complete 按钮
+  await admin.goto(WEB + '/dashboard/topup');
+  await admin.wait(`!!__q.row('walk_refunded')`, '管理员的充值记录');
+  const adminHeaders = await admin.js(`__q.headers()`);
+  const actions = adminHeaders.indexOf('Actions');
+  check(
+    adminHeaders[0] === 'User ID' && actions === adminHeaders.length - 1,
+    '管理员的表格多了 User ID 和 Actions 两列',
+    adminHeaders
+  );
+  const adminRefunded = await cells(admin, 'walk_refunded');
+  check(
+    adminRefunded[0] === String(ownerId) &&
+      adminRefunded[adminHeaders.indexOf('Status')] === 'Refunded' &&
+      adminRefunded[actions] === '',
+    '管理员看到的也是 Refunded，这一行没有 Complete 按钮',
+    adminRefunded
+  );
+  check(
+    (await cells(admin, 'walk_pending'))[actions] === 'Complete' &&
+      (await cells(admin, 'walk_paid'))[actions] === '',
+    '只有待支付的订单有 Complete 按钮',
+    [await cells(admin, 'walk_pending'), await cells(admin, 'walk_paid')]
+  );
+});
+
 // ================================================================ 页面错误
 
 await section('页面里的脚本错误', async () => {
