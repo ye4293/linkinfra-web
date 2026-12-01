@@ -56,6 +56,9 @@ next-env.d.ts
 # Logs
 logs
 *.log
+# app/ 下面叫 logs 的目录是路由的源码，不是日志。没有这一条的话，上面的规则会把整个目录忽略掉：
+# 本地照常构建和运行，文件却进不了仓库，部署出来的站点上这个页面是 404。
+!/app/**/logs/
 
 # Optional npm cache directory
 .npm
