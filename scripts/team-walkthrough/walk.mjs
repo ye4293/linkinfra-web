@@ -482,7 +482,7 @@ await section('主账号：划拨', async () => {
 });
 
 // 成员用自己的 API key 发几次请求，产生调用日志和消费
-let aliceKey;
+let aliceKey, bobKey;
 await section('成员发请求（经过转发，到模拟上游）', async () => {
   const call = async (key) => {
     const response = await fetch(API + '/v1/chat/completions', {
@@ -508,7 +508,7 @@ await section('成员发请求（经过转发，到模拟上游）', async () =>
     return 'sk-' + created.data.key;
   };
   aliceKey = await keyOf('alice', alicePassword, 'alice-key');
-  const bobKey = await keyOf('bob', 'bob-pass-01', 'bob-key');
+  bobKey = await keyOf('bob', 'bob-pass-01', 'bob-key');
   const statuses = [
     await call(aliceKey),
     await call(aliceKey),
@@ -1016,7 +1016,7 @@ await section('主账号：中文界面和手机宽度', async () => {
     await openRowMenu(owner, 'bob', 'bob 的操作');
     check(
       (await owner.js(`__q.menuItems()`)).join('|') ===
-        '划拨余额|收回余额|查看用量|查看余额流水|修改显示名|重置密码|禁用',
+        '划拨余额|收回余额|查看用量|查看余额流水|修改显示名|重置密码|禁用|删除成员',
       '操作菜单是中文',
       await owner.js(`__q.menuItems()`)
     );
@@ -1709,6 +1709,235 @@ await section('没有席位也没有成员的账号', async () => {
   await plain.wait(`__q.nav().includes('Team')`, '席位开通后侧栏出现 Team');
   check(true, '席位开通后刷新页面即可看到 Team，不用重新登录');
   await plain.close();
+});
+
+// ================================================================ 删除成员
+
+await section('主账号：删除成员', async () => {
+  const [ownerBefore, bobBefore] = [
+    await adminUser(ownerId),
+    await adminUser(bobId)
+  ];
+  check(
+    bobBefore.quota > 0 && bobBefore.status === 1,
+    '（准备）bob 有余额、状态正常',
+    bobBefore.quota
+  );
+  await owner.goto(WEB + '/dashboard/team');
+  await owner.wait(`__q.rows().length === 2`, '两个成员');
+  check(
+    await owner.js(`__q.byText('button', 'Add member').disabled`),
+    '席位已满，不能添加'
+  );
+
+  await openRowMenu(owner, 'bob');
+  const items = await owner.js(`__q.menuItems()`);
+  check(
+    items[items.length - 1] === 'Remove member',
+    '操作菜单的最后一项是 Remove member',
+    items
+  );
+  await owner.click(`__q.menuItem('Remove member')`);
+  await owner.wait(
+    `__q.text(__q.dialog()).includes('Remove bob?')`,
+    '确认弹窗'
+  );
+  let text = await dialogText(owner);
+  check(text.includes('This cannot be undone.'), '写明不能恢复', text);
+  check(
+    text.includes(
+      `Their remaining balance (${usd(bobBefore.quota)}) returns to you.`
+    ),
+    '写明余额会回到主账号，金额是 bob 当前的余额',
+    text
+  );
+  check(
+    text.includes(
+      'Their sign-in, console access and API keys stop working immediately.'
+    ),
+    '写明登录和 API key 会立即失效'
+  );
+  await owner.screenshot(SHOTS + '/20-remove-dialog.png');
+  // 取消：什么都不发生
+  await owner.click(dialogButton('Cancel'));
+  await noDialog(owner);
+  check(
+    (await adminUser(bobId)).status === 1 &&
+      (await owner.js(`__q.rows().length`)) === 2,
+    '取消后 bob 还在'
+  );
+
+  // 确认删除
+  await rowAction(owner, 'bob', 'Remove member');
+  await owner.click(dialogButton('Remove member'));
+  await waitToast(
+    owner,
+    `bob removed. ${usd(bobBefore.quota)} returned to your balance.`
+  );
+  await noDialog(owner);
+  await owner.wait(
+    `__q.rows().length === 1 && !__q.row('bob')`,
+    '列表里没有 bob 了'
+  );
+  await waitBody(owner, 'Seats 1 / 2');
+  text = await body(owner);
+  check(
+    text.includes('Your balance ' + usd(ownerBefore.quota + bobBefore.quota)),
+    '页面上主账号的余额加上了 bob 的余额',
+    text.slice(0, 300)
+  );
+  check(
+    await owner.js(`!__q.byText('button', 'Add member').disabled`),
+    '席位空出来了，可以再添加'
+  );
+
+  // 后端：行还在，登录信息清掉了，余额回到了主账号
+  const bobAfter = await adminUser(bobId);
+  check(
+    bobAfter.status === 3 &&
+      bobAfter.username.startsWith('deleted_') &&
+      bobAfter.quota === 0 &&
+      bobAfter.parent_id === ownerId,
+    '后端：bob 的行还在，状态是已删除，余额为 0，归属不变',
+    {
+      status: bobAfter.status,
+      username: bobAfter.username,
+      quota: bobAfter.quota
+    }
+  );
+  check(
+    bobAfter.used_quota === bobBefore.used_quota &&
+      bobAfter.request_count === bobBefore.request_count,
+    '累计消费和请求数保留'
+  );
+  check(
+    (await adminUser(ownerId)).quota === ownerBefore.quota + bobBefore.quota,
+    '后端：主账号的余额加上了 bob 的余额'
+  );
+  check(!(await login('bob', 'bob-pass-01')).ok, '删除后 bob 不能登录');
+  check(
+    (
+      await fetch(API + '/v1/models', {
+        headers: { Authorization: 'Bearer ' + bobKey }
+      })
+    ).status === 403,
+    '删除后 bob 的 API key 立即被拒'
+  );
+  check(
+    (await api('GET', '/api/user/self', ownerToken)).data
+      .sub_user_seats_used === 1,
+    '个人资料里已用的席位是 1'
+  );
+
+  // 余额流水里有这一笔
+  await owner.goto(WEB + '/dashboard/team/transfers');
+  await owner.wait(
+    `__q.rows().length >= 1 && __q.rows()[0][2] === 'Returned after removal'`,
+    '流水的第一条是删除后退回'
+  );
+  const first = (await owner.js(`__q.rows()`))[0];
+  check(
+    first[1] === 'bob' &&
+      first[3] === usd(bobBefore.quota) &&
+      first[4] === '+' + usd(bobBefore.quota),
+    '记的是 bob 原来的用户名，对主账号是 +',
+    first
+  );
+  await owner.screenshot(SHOTS + '/21-transfers-after-removal.png');
+
+  // 已删除成员的日志仍然可以看到；成员筛选里不再有它
+  await owner.goto(WEB + '/dashboard/team/logs');
+  await owner.wait(
+    `${CALLS}.length === 3`,
+    '全部成员的三条调用日志（包括已删除的 bob 的一条）'
+  );
+  check(
+    (await owner.js(CALLS)).filter((cells) => cells.includes('bob')).length ===
+      1,
+    'bob 的调用日志还在'
+  );
+  await owner.click(`__q.hasText('button', 'Member')`, '成员筛选');
+  await owner.wait(`__q.all('[cmdk-item]').length >= 1`, '成员筛选的选项');
+  check(
+    (await owner.js(`__q.all('[cmdk-item]').map((el) => __q.text(el))`)).join(
+      '|'
+    ) === 'alice (Alice B)',
+    '成员筛选里只剩 alice',
+    await owner.js(`__q.all('[cmdk-item]').map((el) => __q.text(el))`)
+  );
+  await owner.press('Escape');
+
+  // 原来的用户名可以再用
+  await owner.goto(WEB + '/dashboard/team');
+  await owner.wait(`__q.rows().length === 1`, '一个成员');
+  await owner.click(`__q.byText('button', 'Add member')`);
+  await owner.fill(inDialog('#member-username'), 'bob');
+  await owner.fill(inDialog('#member-password'), 'bob-pass-02');
+  await owner.click(dialogButton('Create member'));
+  await owner.wait(
+    `__q.text(__q.dialog()).includes('Member created')`,
+    '同名的成员创建成功'
+  );
+  await owner.click(dialogButton('Done'));
+  await noDialog(owner);
+  await waitBody(owner, 'Seats 2 / 2');
+  const newBob = (await login('bob', 'bob-pass-02')).data;
+  check(
+    newBob.id !== bobId && newBob.parent_id === ownerId,
+    '是一个新的账号',
+    newBob.id
+  );
+  check(!(await login('bob', 'bob-pass-01')).ok, '旧密码登不上新账号');
+  check(
+    (await owner.js(`__q.cells('bob')`))[2] === '$0.00' &&
+      (await owner.js(`__q.cells('bob')`))[4] === '0',
+    '新账号的余额和请求数从 0 开始'
+  );
+
+  // 席位为 0 时删掉最后一个成员：页面变成“没有团队席位”，侧栏的入口随之消失
+  check(
+    (
+      await api('PUT', '/api/user/', rootToken, {
+        id: ownerId,
+        sub_user_seats: 0
+      })
+    ).ok,
+    '管理员把 owner 的席位设成 0'
+  );
+  await owner.goto(WEB + '/dashboard/team');
+  await waitBody(owner, 'Seats 2 / 0');
+  for (const name of ['bob', 'alice']) {
+    await rowAction(owner, name, 'Remove member');
+    await owner.wait(
+      `__q.text(__q.dialog()).includes('Remove ${name}?')`,
+      '确认弹窗'
+    );
+    // 余额为 0 的成员：弹窗里不提余额
+    check(
+      !(await dialogText(owner)).includes('remaining balance'),
+      name + ' 没有余额，弹窗里不提余额'
+    );
+    await owner.click(dialogButton('Remove member'));
+    await waitToast(owner, name + ' removed.');
+    await noDialog(owner);
+    if (name === 'bob') await waitBody(owner, 'Seats 1 / 0');
+  }
+  await waitBody(owner, 'Your account has no team seats');
+  await owner.wait(
+    `__q.nav().includes('Billing') && !__q.nav().includes('Team')`,
+    '侧栏的 Team 消失'
+  );
+  check(true, '最后一个成员删掉之后：页面显示没有席位，侧栏的 Team 入口消失');
+  await owner.wait(
+    `document.cookie.includes('linkinfra-team-nav=${ownerId}.0')`,
+    '提示改成不显示'
+  );
+  check(true, '入口的提示随之改成“不显示”');
+  await owner.screenshot(SHOTS + '/22-after-last-removal.png');
+  await api('PUT', '/api/user/', rootToken, {
+    id: ownerId,
+    sub_user_seats: -1
+  });
 });
 
 // ================================================================ 页面错误

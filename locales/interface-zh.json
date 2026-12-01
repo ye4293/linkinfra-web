@@ -478,5 +478,16 @@
   "This operation is not available to team member accounts.": "团队成员账号不能执行此操作。",
   "The operation failed, please try again later.": "操作失败，请稍后再试。",
   "Nothing to update.": "没有需要更新的内容。",
-  "Request failed. Please try again.": "请求失败，请重试。"
+  "Request failed. Please try again.": "请求失败，请重试。",
+  "Remove member": "删除成员",
+  "Remove {name}?": "删除 {name}？",
+  "This cannot be undone.": "删除后不能恢复。",
+  "Their sign-in, console access and API keys stop working immediately.": "该成员的登录、控制台访问和 API 密钥会立即失效。",
+  "Their remaining balance ({amount}) returns to you.": "该成员剩余的余额（{amount}）会回到你的余额。",
+  "Their overdraft ({amount}) is charged to your balance.": "该成员的透支（{amount}）会从你的余额中扣除。",
+  "Their usage and balance history stay available to you.": "该成员的用量记录和余额流水仍然可以查看。",
+  "The seat becomes free and the username can be used again.": "席位会空出来，用户名可以再次使用。",
+  "{name} removed.": "已删除 {name}。",
+  "{name} removed. {amount} returned to your balance.": "已删除 {name}，{amount} 已回到你的余额。",
+  "{name} removed. {amount} was charged to your balance for their overdraft.": "已删除 {name}，该成员的透支 {amount} 已从你的余额中扣除。"
 }

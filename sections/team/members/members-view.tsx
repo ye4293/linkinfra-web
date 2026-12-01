@@ -14,6 +14,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Trash2,
   ScrollText,
   Users,
   Wallet,
@@ -52,11 +53,21 @@ import { MemberPage, listMembers, ownBalance, setMemberEnabled } from '../api';
 import { useQuotaPerUnit } from '../hooks';
 import { TeamUnavailable } from '../team-unavailable';
 import { CreateMemberDialog } from './create-member-dialog';
-import { EditMemberDialog, ResetPasswordDialog } from './member-dialogs';
+import {
+  EditMemberDialog,
+  RemoveMemberDialog,
+  ResetPasswordDialog
+} from './member-dialogs';
 import { QuotaDialog } from './quota-dialog';
 import { MEMBER_STATUS_OPTIONS, useMemberFilters } from './use-member-filters';
 
-type MemberAction = 'allocate' | 'reclaim' | 'edit' | 'password' | 'disable';
+type MemberAction =
+  | 'allocate'
+  | 'reclaim'
+  | 'edit'
+  | 'password'
+  | 'disable'
+  | 'remove';
 
 type ActiveDialog =
   | { kind: 'create' }
@@ -105,9 +116,16 @@ export default function MembersView() {
     const balance = result.ok ? await ownBalance() : null;
     if (request !== latestRequest.current) return;
     if (result.ok) {
+      if (balance?.ok) setOwnerQuota(balance.data);
+      const lastPage = Math.ceil(result.data.total / pageSize);
+      if (lastPage >= 1 && page > lastPage) {
+        // 这一页已经不存在了（最后一页的成员刚被删掉）：回到现在的最后一页，
+        // 页码一变会重新读一次。
+        void setPage(lastPage);
+        return;
+      }
       setData(result.data);
       setFailure(null);
-      if (balance?.ok) setOwnerQuota(balance.data);
     } else {
       setFailure({
         message: result.message,
@@ -115,7 +133,7 @@ export default function MembersView() {
       });
     }
     setLoading(false);
-  }, [page, pageSize, searchQuery, statusFilter]);
+  }, [page, pageSize, searchQuery, statusFilter, setPage]);
 
   useEffect(() => {
     void load();
@@ -280,6 +298,14 @@ export default function MembersView() {
                       {tr('Enable')}
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => open('remove')}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    {tr('Remove member')}
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -492,6 +518,17 @@ export default function MembersView() {
         member={dialog?.kind === 'password' ? dialogMember : null}
         onClose={() => setDialog(null)}
         onSaved={() => void load()}
+      />
+      <RemoveMemberDialog
+        member={dialog?.kind === 'remove' ? dialogMember : null}
+        onClose={() => setDialog(null)}
+        quotaPerUnit={quotaPerUnit}
+        onRemoved={(result) => {
+          setOwnerQuota(result.owner_quota);
+          void load();
+          // 成员数变了：侧栏的团队入口在席位为 0 时要靠它
+          refreshAccountProfile();
+        }}
       />
       <AlertModal
         isOpen={dialog?.kind === 'disable'}

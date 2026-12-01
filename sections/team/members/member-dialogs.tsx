@@ -18,10 +18,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   TeamMember,
+  formatQuota,
   memberDisplayNameError,
   memberPasswordError
 } from '@/lib/team';
-import { updateMember } from '../api';
+import { MemberRemoval, removeMember, updateMember } from '../api';
 import { PasswordField, SignInDetails } from './password-field';
 
 interface Props {
@@ -237,6 +238,128 @@ export function ResetPasswordDialog({ member, onClose, onSaved }: Props) {
             </DialogFooter>
           </form>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * 删除成员前的确认。删除不能恢复，所以把会发生什么逐条写出来，确认按钮上写的是动作本身。
+ */
+export function RemoveMemberDialog({
+  member,
+  onClose,
+  quotaPerUnit,
+  onRemoved
+}: {
+  /** 为 null 时弹窗关闭。 */
+  member: TeamMember | null;
+  onClose: () => void;
+  quotaPerUnit: number;
+  onRemoved: (result: MemberRemoval) => void;
+}) {
+  const tr = useText();
+  const [removing, setRemoving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const memberId = member?.id;
+  useEffect(() => {
+    setRemoving(false);
+    setFailure(null);
+  }, [memberId]);
+
+  if (!member) return null;
+
+  const confirm = async () => {
+    setRemoving(true);
+    setFailure(null);
+    const result = await removeMember(member.id);
+    setRemoving(false);
+    if (!result.ok) {
+      setFailure(result.message);
+      return;
+    }
+    // 提示里的金额是后端实际搬动的，不是打开弹窗时看到的余额
+    const { returned } = result.data;
+    const values = {
+      name: member.username,
+      amount: formatQuota(Math.abs(returned), quotaPerUnit)
+    };
+    toast.success(
+      tr(
+        returned > 0
+          ? '{name} removed. {amount} returned to your balance.'
+          : returned < 0
+          ? '{name} removed. {amount} was charged to your balance for their overdraft.'
+          : '{name} removed.',
+        values
+      )
+    );
+    onRemoved(result.data);
+    onClose();
+  };
+
+  const balance = formatQuota(Math.abs(member.quota), quotaPerUnit);
+  return (
+    <Dialog open onOpenChange={(next) => !next && !removing && onClose()}>
+      <DialogContent className="sm:max-w-[460px]">
+        <DialogHeader>
+          <DialogTitle>
+            {tr('Remove {name}?', { name: member.username })}
+          </DialogTitle>
+          <DialogDescription>{tr('This cannot be undone.')}</DialogDescription>
+        </DialogHeader>
+        <ul className="list-disc space-y-2 py-2 pl-5 text-sm text-muted-foreground">
+          <li>
+            {tr(
+              'Their sign-in, console access and API keys stop working immediately.'
+            )}
+          </li>
+          {member.quota > 0 && (
+            <li>
+              {tr('Their remaining balance ({amount}) returns to you.', {
+                amount: balance
+              })}
+            </li>
+          )}
+          {member.quota < 0 && (
+            <li>
+              {tr('Their overdraft ({amount}) is charged to your balance.', {
+                amount: balance
+              })}
+            </li>
+          )}
+          <li>
+            {tr('Their usage and balance history stay available to you.')}
+          </li>
+          <li>
+            {tr('The seat becomes free and the username can be used again.')}
+          </li>
+        </ul>
+        {failure && (
+          <Alert variant="destructive">
+            <AlertDescription>{tr(failure)}</AlertDescription>
+          </Alert>
+        )}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={removing}
+          >
+            {tr('Cancel')}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => void confirm()}
+            disabled={removing}
+          >
+            {removing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {tr('Remove member')}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

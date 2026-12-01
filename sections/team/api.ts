@@ -118,6 +118,26 @@ export function setMemberEnabled(id: number, enabled: boolean) {
   });
 }
 
+export interface MemberRemoval {
+  /** 删除之前的成员：用户名和余额都是删除之前的。 */
+  member: TeamMember;
+  /** 主账号在删除之后的余额。 */
+  owner_quota: number;
+  /** 随删除归到主账号的额度：正数是收回的余额，负数是替它补上的欠款。 */
+  returned: number;
+}
+
+/**
+ * 删除成员。行不会从库里删掉（日志和流水还要靠它），但登录信息会清掉：
+ * 它的登录、控制台和 API key 立即失效，余额回到主账号，席位空出，不能恢复。
+ */
+export function removeMember(id: number) {
+  return send<MemberRemoval>('POST', '/api/sub-user/manage', {
+    id,
+    action: 'delete'
+  });
+}
+
 export interface QuotaMoveResult {
   member: TeamMember;
   /** 主账号在这次操作之后的余额。 */
