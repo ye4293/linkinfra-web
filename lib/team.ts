@@ -398,6 +398,9 @@ export const GENERIC_REQUEST_ERROR = 'Request failed. Please try again.';
  *   - 0：请求没有发出去，或者响应没有回来；
  *   - 5xx：前端的代理连不上后端、读不出后端的响应，或者后端自己出错，这时后端可能已经处理完了。
  * 4xx 和 HTTP 200 的业务错误是后端明确的拒绝，这一次没有生效。
+ *
+ * 另有一种不看状态码的情况，在 readApiResult 里判断：状态是 2xx，响应体里却没有布尔型的 success
+ * （响应体没有读完、不是 JSON）。代理只在后端处理完之后才回 2xx，这时多半已经生效了。
  */
 export function isUncertainStatus(status: number): boolean {
   return status === 0 || status >= 500;
@@ -429,10 +432,13 @@ export function readApiResult<T>(status: number, body: unknown): ApiResult<T> {
   const message = candidates.find(
     (item): item is string => typeof item === 'string' && item.trim() !== ''
   );
+  const uncertain =
+    isUncertainStatus(status) ||
+    (status >= 200 && status < 300 && typeof record.success !== 'boolean');
   return {
     ok: false,
     message: message ?? GENERIC_REQUEST_ERROR,
     status,
-    ...(isUncertainStatus(status) ? { uncertain: true } : {})
+    ...(uncertain ? { uncertain: true } : {})
   };
 }

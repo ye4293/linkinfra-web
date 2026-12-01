@@ -491,5 +491,6 @@
   "{name} removed. {amount} returned to your balance.": "已删除 {name}，{amount} 已回到你的余额。",
   "{name} removed. {amount} was charged to your balance for their overdraft.": "已删除 {name}，该成员的透支 {amount} 已从你的余额中扣除。",
   "The request may or may not have been applied: its result did not come back. Your balance now shows {amount}. Check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。你的余额现在是 {amount}。请先核对成员列表，再决定要不要重试。",
-  "The request may or may not have been applied: its result did not come back. Reload this page and check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。请刷新页面并核对成员列表，再决定要不要重试。"
+  "The request may or may not have been applied: its result did not come back. Reload this page and check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。请刷新页面并核对成员列表，再决定要不要重试。",
+  "The request may or may not have been applied: its result did not come back. Checking your balance…": "这次请求可能已经生效，也可能没有：结果没有返回。正在读取你现在的余额…"
 }

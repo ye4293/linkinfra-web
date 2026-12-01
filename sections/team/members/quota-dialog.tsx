@@ -39,6 +39,9 @@ interface Props {
   onUncertain: () => void;
 }
 
+/** 结果不明之后读主账号余额最多等多久。 */
+const BALANCE_READ_TIMEOUT_MS = 15000;
+
 /** 向成员划拨余额，或者从成员收回余额。金额按美元输入，提交时换算成额度单位。 */
 export function QuotaDialog({
   mode,
@@ -95,15 +98,27 @@ export function QuotaDialog({
       // “全部”只用于收回；划拨时不传
       ...(allocating ? {} : { all })
     });
-    setSaving(false);
     if (!result.ok) {
       if (result.uncertain) {
         // 这一次可能已经搬过了。清空输入框（不让同一个数原样再提交一次），把主账号现在的余额
         // 读出来写进提示里，页面重新读成员列表，由主账号核对之后再决定。
+        //
+        // 提示先出来，按钮保持禁用（saving 还是 true，弹窗也关不掉），再去读余额：读余额可能很慢，
+        // 这期间不能让同一笔再提交一次，也不能让弹窗被关掉而看不到提示。
+        setSubmitted(false);
         setAmount('');
         setAll(false);
+        setFailure({
+          text: 'The request may or may not have been applied: its result did not come back. Checking your balance…'
+        });
         onUncertain();
-        const balance = await ownBalance();
+        const balance = await Promise.race([
+          ownBalance(),
+          // 读余额最多等这么久：一直等不到的话，给出“刷新页面再核对”的那一句
+          new Promise<{ ok: false }>((resolve) =>
+            setTimeout(() => resolve({ ok: false }), BALANCE_READ_TIMEOUT_MS)
+          )
+        ]);
         setFailure(
           balance.ok
             ? {
@@ -114,11 +129,14 @@ export function QuotaDialog({
                 text: 'The request may or may not have been applied: its result did not come back. Reload this page and check the member list before trying again.'
               }
         );
+        setSaving(false);
         return;
       }
+      setSaving(false);
       setFailure({ text: result.message });
       return;
     }
+    setSaving(false);
     toast.success(
       tr(
         allocating

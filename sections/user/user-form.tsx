@@ -243,6 +243,8 @@ export default function UserForm() {
   const ownerId = Number(userData?.parent_id) > 0 ? userData?.parent_id : 0;
   const isMember = !!ownerId;
   // 席位只对主账号有意义；旧版本的后端不返回这个字段，这时不显示输入框
+  // 后端认不认识 quota_delta（按差额改余额），用它返回 sub_user_seats 来识别：两者是同一个版本加的。
+  const backendAdjustsByDelta = typeof userData?.sub_user_seats === 'number';
   const seatsEditable =
     !isCreate && !isMember && typeof userData?.sub_user_seats === 'number';
 
@@ -313,7 +315,6 @@ export default function UserForm() {
     // “没有改就不提交”只对认识 quota_delta 的后端这样做，用它返回 sub_user_seats 来识别。
     // 旧版本的后端把请求里没有 quota 当成 quota 是 0：余额不会变，但会给这个用户写一条
     // “余额改成了 $0”的日志。所以对旧后端照旧把余额带回去，请求和原来完全一样。
-    const backendAdjustsByDelta = typeof userData?.sub_user_seats === 'number';
     let quotaChanged = false;
     if (!isCreate) {
       const finalQuota = values.quota ?? 0;
@@ -600,11 +601,9 @@ export default function UserForm() {
                           <h2 className="text-sm font-semibold">Balance</h2>
                           <p className="text-xs text-muted-foreground">
                             Set the final balance or apply a relative
-                            adjustment. The balance is changed by the
-                            difference, so top-ups and usage in the meantime are
-                            kept. It cannot go below zero. Other fields (the
-                            tier and top-up totals) are still saved as they were
-                            when this page loaded.
+                            adjustment.
+                            {backendAdjustsByDelta &&
+                              ' The balance is changed by the difference, so top-ups and usage in the meantime are kept. It cannot go below zero. Other fields (the tier and top-up totals) are still saved as they were when this page loaded.'}
                           </p>
                         </div>
                       </div>

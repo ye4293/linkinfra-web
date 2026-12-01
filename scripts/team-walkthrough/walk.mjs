@@ -2392,8 +2392,9 @@ await section('主账号：划拨的结果不明', async () => {
     'Response'
   );
   await owner.click(dialogButton('Allocate'));
+  // 提示先出来（这时还在读余额），读到之后换成带着余额的那一句
   await owner.wait(
-    `__q.text(__q.dialog()).includes('may or may not have been applied')`,
+    `__q.text(__q.dialog()).includes('Your balance now shows')`,
     '结果不明的提示'
   );
   check(
@@ -2416,6 +2417,23 @@ await section('主账号：划拨的结果不明', async () => {
     (await owner.js(`${inDialog('#quota-amount')}.value`)) === '',
     '输入框清空了，不会原样再提交一次'
   );
+  check(
+    !text.includes('Enter an amount.'),
+    '清空输入框之后没有冒出“请输入金额”的校验提示',
+    text
+  );
+  // 页面重新读了成员列表：弹窗里成员的余额也跟着是新的，两边对得上
+  await owner.wait(
+    `__q.text(__q.dialog()).includes("Member's balance $1.00")`,
+    '弹窗里成员的余额变成 $1.00'
+  );
+  check(
+    (await dialogText(owner)).includes(
+      `Your balance ${usd(ownerBefore - DOLLAR)}`
+    ),
+    '弹窗里两边的余额都是划拨之后的',
+    await dialogText(owner)
+  );
   await owner.click(dialogButton('Cancel'));
   await noDialog(owner);
   check(
@@ -2431,6 +2449,65 @@ await section('主账号：划拨的结果不明', async () => {
   check(
     (await owner.js(`__q.cells('dave')`))[2] === '$1.00',
     '列表里 dave 的余额是 $1.00'
+  );
+});
+
+// ================================================================ 管理员的旧表单
+
+await section('管理员：成员的表单打开之后，主账号改了这个成员', async () => {
+  // 表单会把读到的整个对象带回去，其中有状态。主账号在表单打开之后禁用了这个成员，
+  // 管理员再保存：不能把禁用撤销掉，并且要告诉管理员发生了什么。
+  const save = `__q.byText('button[type=submit]', 'Save')`;
+  const nameInput = `document.querySelector('input[name=display_name]')`;
+  const dave = (
+    await api(
+      'GET',
+      '/api/sub-user/?page=1&pagesize=10&keyword=dave',
+      ownerToken
+    )
+  ).data.list[0];
+  await admin.goto(`${WEB}/dashboard/user/${dave.id}`);
+  await waitBody(admin, `Team member of account #${ownerId}`);
+  check(
+    (
+      await api('POST', '/api/sub-user/manage', ownerToken, {
+        id: dave.id,
+        action: 'disable'
+      })
+    ).ok,
+    '（准备）表单打开之后，主账号禁用了 dave'
+  );
+  await admin.fill(nameInput, 'Dave by admin');
+  await admin.click(save);
+  await waitToast(
+    admin,
+    'This team member was changed after this page was loaded. Reload the page and try again.'
+  );
+  let row = await adminUser(dave.id);
+  check(
+    row.status === 2 && row.display_name !== 'Dave by admin',
+    '保存被拒绝并说明了原因：dave 仍然是禁用的，显示名没有改',
+    { status: row.status, display_name: row.display_name }
+  );
+  check(
+    (await admin.js('location.pathname')) === `/dashboard/user/${dave.id}`,
+    '页面留在表单上'
+  );
+  check(
+    !(await login('dave', 'dave-pass-1')).ok,
+    '被主账号禁用的 dave 仍然不能登录'
+  );
+  // 照提示重新加载之后再保存：成功，禁用的状态不变
+  await admin.goto(`${WEB}/dashboard/user/${dave.id}`);
+  await waitBody(admin, `Team member of account #${ownerId}`);
+  await admin.fill(nameInput, 'Dave by admin');
+  await admin.click(save);
+  await admin.wait(`location.pathname === '/dashboard/user'`, '保存后回到列表');
+  row = await adminUser(dave.id);
+  check(
+    row.status === 2 && row.display_name === 'Dave by admin',
+    '重新加载之后保存成功，dave 仍然是禁用的',
+    { status: row.status, display_name: row.display_name }
   );
 });
 

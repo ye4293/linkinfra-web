@@ -350,8 +350,12 @@ export default function MembersView() {
     summary.seat_limit > 0
       ? Math.min(100, (summary.seats_used / summary.seat_limit) * 100)
       : 100;
+  // 弹窗里的成员取列表里最新的那一行（同一个 id）：操作的结果不明、页面重新读了列表之后，
+  // 弹窗里显示的余额也要是新的。这一页里已经没有它时（筛选变了）用打开弹窗时的那一份。
   const dialogMember =
-    dialog && dialog.kind !== 'create' ? dialog.member : null;
+    dialog && dialog.kind !== 'create'
+      ? data?.list.find((item) => item.id === dialog.member.id) ?? dialog.member
+      : null;
 
   return (
     <div className="space-y-4">

@@ -511,11 +511,18 @@ test('API results are normalised for both direct and proxied responses', () => {
     // 状态码不是 2xx 时不算成功，即使响应体说成功
     [500, { success: true, data: 1 }]
   ];
+  // 其中拿不准请求有没有生效的（见下一个测试）：5xx，以及 2xx 但响应体里没有布尔型的 success。
+  // 明确写着 success: false 的是后端的拒绝，即使没有给原因。
+  const uncertain = (status, body) =>
+    status >= 500 || !body || typeof body.success !== 'boolean';
   for (const [status, body] of unknown)
     assert.deepEqual(
       team.readApiResult(status, body),
-      // 5xx 时拿不准请求有没有生效（见下一个测试）
-      { ...generic, status, ...(status >= 500 ? { uncertain: true } : {}) },
+      {
+        ...generic,
+        status,
+        ...(uncertain(status, body) ? { uncertain: true } : {})
+      },
       JSON.stringify([status, body])
     );
 });
@@ -556,6 +563,29 @@ test('failures whose outcome is unknown are told apart from rejections', () => {
       String(status)
     );
   }
+  // 状态是 2xx，却读不出结果（响应体没有读完、不是 JSON、没有 success）：代理只在后端处理完之后
+  // 才回 2xx，这时多半已经生效了，不能当成明确的拒绝让人重试。
+  for (const body of [
+    null,
+    'not json',
+    {},
+    { data: 1 },
+    { success: 'true' },
+    { success: 1 }
+  ]) {
+    const result = team.readApiResult(200, body);
+    assert.equal(result.ok, false, JSON.stringify(body));
+    assert.equal(result.uncertain, true, JSON.stringify(body));
+  }
+  // 2xx 并且明确写着 success: false：后端的拒绝
+  assert.equal(
+    'uncertain' in team.readApiResult(200, { success: false }),
+    false
+  );
+  assert.equal(
+    'uncertain' in team.readApiResult(201, { success: false, message: 'No.' }),
+    false
+  );
   // 成功的结果不带这个字段
   assert.deepEqual(team.readApiResult(200, { success: true, data: 1 }), {
     ok: true,

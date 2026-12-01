@@ -54,11 +54,11 @@ next-env.d.ts
 **/public/worker-*.js.map
 
 # Logs
-logs
+# 只忽略仓库根目录的 logs。原来写的是不带斜杠的 logs，任何一层叫 logs 的目录都会被整个忽略：
+# app/dashboard/team/logs 和 app/api/sub-user/logs 这两个路由目录因此没有进仓库，本地照常构建和运行，
+# 部署出来的站点上页面却是 404。以后在别处新建叫 logs 的源码目录也不会再被忽略。
+/logs
 *.log
-# app/ 下面叫 logs 的目录是路由的源码，不是日志。没有这一条的话，上面的规则会把整个目录忽略掉：
-# 本地照常构建和运行，文件却进不了仓库，部署出来的站点上这个页面是 404。
-!/app/**/logs/
 
 # Optional npm cache directory
 .npm
