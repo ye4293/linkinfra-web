@@ -201,3 +201,26 @@ test('flags providers the account cannot use right now', () => {
     []
   );
 });
+
+test('a child selection is exclusive, scoped to its parent and survives editing', () => {
+  const rows = [
+    { name: 'state-a', provider_group: 'openai', source: 'low', models: ['shared'] },
+    { name: 'state-a', provider_group: 'openai', source: 'standard', models: ['premium'] },
+    { name: 'state-b', provider_group: 'azure', source: 'low', models: ['azure-only'] }
+  ];
+  const selected = routing.selectProvider(empty, 'S:openai/low');
+  assert.equal(selected.only, true);
+  assert.deepEqual(routing.usableSources(rows, selected), [rows[0]]);
+  assert.deepEqual(routing.unavailableModels(rows, selected), ['azure-only', 'premium']);
+  assert.deepEqual(routing.selectProvider(routing.selectProvider(empty, 'G:openai'), 'S:openai/low'), selected);
+  assert.deepEqual(routing.selectProvider(selected, 'G:openai').order, ['G:openai']);
+  const wire = { order: [{provider_group: 'openai', source: 'low'}], only: true, ignore: [] };
+  assert.deepEqual(routing.writeProviderRouting(selected), wire);
+  assert.deepEqual(routing.readProviderRouting(wire), selected);
+  const parent = routing.toggleIgnoredProvider(routing.selectProvider(empty, 'G:openai'), 'S:openai/standard');
+  assert.deepEqual(routing.usableSources(rows, parent), [rows[0]]);
+  const choices = routing.providerChoices(rows, selected);
+  assert.deepEqual(choices.find(row => row.name === 'G:openai').models, ['premium', 'shared']);
+  assert.ok(!choices.some(row => row.name === 'state-a'));
+  assert.deepEqual(routing.unknownProviders(rows, parent), []);
+});

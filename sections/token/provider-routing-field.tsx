@@ -64,6 +64,7 @@ import {
   toggleIgnoredProvider,
   unavailableModels,
   unknownProviders,
+  providerChoices,
   usableSources
 } from '@/lib/provider-routing';
 import type { TokenProviderRouting, TokenSource } from '@/lib/types/token';
@@ -72,6 +73,7 @@ import type { TokenProviderRouting, TokenSource } from '@/lib/types/token';
 const MODEL_PREVIEW = 12;
 
 interface Option {
+  group?: string;
   name: string;
   label: string;
   detail: string;
@@ -165,6 +167,12 @@ function ProviderPicker({
   const tr = useText();
   const [open, setOpen] = useState(false);
   const multiple = selected !== undefined;
+  const groups = new Map<string, Option[]>();
+  for (const option of options) {
+    const key = option.group || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(option);
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -185,40 +193,47 @@ function ProviderPicker({
           <CommandInput placeholder={tr('Search providers')} />
           <CommandList>
             <CommandEmpty>{tr('No providers found.')}</CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => {
-                const checked = multiple && selected.indexOf(option.name) >= 0;
-                return (
-                  <CommandItem
-                    key={option.name}
-                    value={`${option.label} ${option.name}`}
-                    onSelect={() => {
-                      onSelect(option.name);
-                      if (!multiple) setOpen(false);
-                    }}
-                  >
-                    {multiple && (
-                      <div
-                        className={cn(
-                          'mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-primary',
-                          checked
-                            ? 'bg-primary text-primary-foreground'
-                            : 'opacity-50 [&_svg]:invisible'
-                        )}
-                      >
-                        <Check className="h-4 w-4" aria-hidden="true" />
+            {Array.from(groups, ([group, items]) => (
+              <CommandGroup key={group} heading={group || undefined}>
+                {items.map((option) => {
+                  const checked =
+                    multiple && selected.indexOf(option.name) >= 0;
+                  return (
+                    <CommandItem
+                      key={option.name}
+                      value={`${option.label} ${option.name}`}
+                      onSelect={() => {
+                        onSelect(option.name);
+                        if (!multiple) setOpen(false);
+                      }}
+                    >
+                      {multiple && (
+                        <div
+                          className={cn(
+                            'mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-primary',
+                            checked
+                              ? 'bg-primary text-primary-foreground'
+                              : 'opacity-50 [&_svg]:invisible'
+                          )}
+                        >
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate">
+                          {option.name.startsWith('G:')
+                            ? tr('All sources')
+                            : option.label}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {option.detail}
+                        </div>
                       </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate">{option.label}</div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {option.detail}
-                      </div>
-                    </div>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ))}
           </CommandList>
         </Command>
       </PopoverContent>
@@ -251,15 +266,21 @@ export function ProviderRoutingField({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const choices = useMemo(
+    () => providerChoices(sources, value),
+    [sources, value]
+  );
   const byName = useMemo(() => {
-    const map: Record<string, TokenSource> = {};
-    sources.forEach((source) => {
+    const map: Record<string, TokenSource> = Object.create(null);
+    choices.forEach((source) => {
       map[source.name] = source;
     });
     return map;
-  }, [sources]);
+  }, [choices]);
 
-  const labelOf = (name: string) => byName[name]?.display_name || name;
+  const labelOf = (name: string) =>
+    byName[name]?.display_name ||
+    (name.startsWith('G:') || name.startsWith('S:') ? name.slice(2) : name);
   const detailOf = (name: string) => {
     const source = byName[name];
     if (source) {
@@ -272,11 +293,12 @@ export function ProviderRoutingField({
   const optionOf = (name: string): Option => ({
     name,
     label: labelOf(name),
+    group: byName[name]?.provider_group,
     detail: detailOf(name)
   });
 
   // A provider is either selected, ignored, or neither.
-  const selectable = sources
+  const selectable = choices
     .filter(
       (source) =>
         value.order.indexOf(source.name) < 0 &&
@@ -287,7 +309,7 @@ export function ProviderRoutingField({
   const ignorable = value.ignore
     .filter((name) => !byName[name])
     .concat(
-      sources
+      choices
         .map((source) => source.name)
         .filter((name) => value.order.indexOf(name) < 0)
     )
@@ -355,7 +377,7 @@ export function ProviderRoutingField({
       <CollapsibleContent className="space-y-6 border-t px-4 py-4">
         <p className="text-sm text-muted-foreground">
           {tr(
-            'Optional. Choose which upstream providers this key uses and in what order.'
+            'Choose a whole provider or individual sources. Selecting a provider includes sources added to it later.'
           )}
         </p>
         {loadFailed && (
@@ -405,7 +427,7 @@ export function ProviderRoutingField({
             </DndContext>
           )}
           <ProviderPicker
-            label={tr('Add provider')}
+            label={tr('Add provider or source')}
             options={selectable}
             onSelect={(name) => onChange(selectProvider(value, name))}
             disabled={selectable.length === 0}

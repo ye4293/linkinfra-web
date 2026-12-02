@@ -1,4 +1,7 @@
 {
+  "Add provider or source": "添加大类或子来源",
+  "Choose a whole provider or individual sources. Selecting a provider includes sources added to it later.": "可选择整个大类或具体子来源。选择整个大类也会包含以后新增的子来源。",
+  "All sources": "全部来源",
   "Choose another key": "更换密钥",
   "Connect an app": "连接应用",
   "Manage key": "管理密钥",

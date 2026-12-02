@@ -38,6 +38,11 @@ import request from '@/app/lib/clientFetch';
 import JSONEditor from '@/components/json-editor';
 import { ModelSelectModal } from './model-select-modal';
 
+const classificationName = z.string().trim().refine(
+  (name) => new TextEncoder().encode(name.toLowerCase()).length <= 64 && !name.includes('/'),
+  '名称最多 64 字节，不能包含斜线。'
+).optional();
+
 const formSchema = z.object({
   type: z.string().min(1, {
     message: 'Type is required.'
@@ -70,6 +75,8 @@ const formSchema = z.object({
   base_url: z.string().optional(),
   other: z.string().optional(),
   region: z.string().optional(),
+  provider_group: classificationName,
+  source: classificationName,
   provider: z.string().trim().max(128).optional(),
   // 计费标签：只用于用户折扣和消耗统计，不参与选渠与重试
   billing_tag: z
@@ -135,6 +142,9 @@ const formSchema = z.object({
   // gender: z.enum(['male', 'female', 'other'], {
   //   required_error: 'Please select a gender.'
   // })
+}).refine((values) => !values.source || !!values.provider_group, {
+  path: ['provider_group'],
+  message: '填写子来源时，请同时填写 Provider 大类。'
 });
 
 interface ModelOption {
@@ -616,6 +626,8 @@ export default function ChannelForm() {
             base_url: channelData.base_url,
             other: channelData.other,
             region: config.region || '',
+            provider_group: config.provider_group || '',
+            source: config.source || '',
             provider: config.provider || '',
             billing_tag: config.billing_tag || '',
             ak: config.ak || '',
@@ -764,6 +776,8 @@ export default function ChannelForm() {
       auto_enabled: true,
       test_model: '',
       support_count_tokens: false,
+      provider_group: '',
+      source: '',
       provider: '',
       billing_tag: '',
       beta_filter_mode: 'none'
@@ -1285,6 +1299,9 @@ export default function ChannelForm() {
 
       const buildConfig = () => {
         const config: any = {};
+        if (values.provider_group?.trim())
+          config.provider_group = values.provider_group.trim();
+        if (values.source?.trim()) config.source = values.source.trim();
         if (values.provider?.trim()) config.provider = values.provider.trim();
         // 计费标签统一存小写，与后端的匹配规则一致
         if (values.billing_tag?.trim())
@@ -1642,12 +1659,45 @@ export default function ChannelForm() {
                         )}
                       />
 
+                      {(['provider_group', 'source'] as const).map((name) => (
+                        <FormField
+                          key={name}
+                          control={form.control}
+                          name={name}
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {name === 'provider_group'
+                                  ? 'Provider 大类'
+                                  : '子来源（Source）'}
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  placeholder={
+                                    name === 'provider_group'
+                                      ? 'openai'
+                                      : '低价渠道'
+                                  }
+                                />
+                              </FormControl>
+                              <FormDescription>
+                                {name === 'provider_group'
+                                  ? '客户可在 API Key 上选择整个大类。'
+                                  : '同一大类中可单独选择的来源，显示在消费日志中。'}
+                              </FormDescription>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      ))}
+
                       <FormField
                         control={form.control}
                         name="provider"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Provider</FormLabel>
+                            <FormLabel>状态兼容组（内部 Provider）</FormLabel>
                             <FormControl>
                               <Input
                                 placeholder="例如 openai 或 azure"
@@ -1655,10 +1705,7 @@ export default function ChannelForm() {
                               />
                             </FormControl>
                             <p className="text-sm text-muted-foreground">
-                              例如 openai 或 azure。重试仅使用相同 Provider
-                              的渠道。 Responses 携带 thinking
-                              或压缩历史时，后续请求也绑定原 Provider。
-                              留空时，带状态的历史将绑定原渠道。
+                              填写已验证兼容的资源标识。留空时，无状态请求可跨大类重试，带状态的 Responses 历史固定在原渠道。
                             </p>
                             <FormMessage />
                           </FormItem>

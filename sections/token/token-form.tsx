@@ -33,7 +33,8 @@ import { Token, TokenProviderRouting, TokenSource } from '@/lib/types/token';
 import {
   EMPTY_PROVIDER_ROUTING,
   isProviderRoutingEmpty,
-  readProviderRouting
+  readProviderRouting,
+  writeProviderRouting
 } from '@/lib/provider-routing';
 import { ProviderRoutingField } from './provider-routing-field';
 import { useLocale } from '@/components/providers/locale-provider';
@@ -88,7 +89,7 @@ export default function TokenForm({
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/token/sources', { credentials: 'include' })
+    fetch('/api/token/sources?hierarchy=1', { credentials: 'include' })
       .then((res) => res.json())
       .then(({ success, data }) => {
         if (cancelled) return;
@@ -212,7 +213,7 @@ export default function TokenForm({
     // }
     if (isExpired) params.expired_time = -1;
     // Send the routing only while its section is on screen; otherwise leave it as saved.
-    if (showRouting) params.provider_routing = routing;
+    if (showRouting) params.provider_routing = writeProviderRouting(routing);
     else delete params.provider_routing;
     // params.type = Number(params.type);
     try {

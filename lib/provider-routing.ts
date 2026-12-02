@@ -10,15 +10,41 @@ export const EMPTY_PROVIDER_ROUTING: TokenProviderRouting = {
   ignore: []
 };
 
+function selectorName(item: unknown): string {
+  if (typeof item === 'string') return item.trim().toLowerCase();
+  if (!item || typeof item !== 'object') return '';
+  const value = item as Record<string, unknown>;
+  if (typeof value.provider_group !== 'string' || !value.provider_group)
+    return '';
+  if (value.source === undefined) return 'G:' + value.provider_group;
+  if (typeof value.source !== 'string' || !value.source) return '';
+  return 'S:' + value.provider_group + '/' + value.source;
+}
+
+export function writeProviderRouting(value: TokenProviderRouting) {
+  const encode = (name: string) => {
+    if (name.startsWith('G:')) return { provider_group: name.slice(2) };
+    if (name.startsWith('S:')) {
+      const [provider_group, source] = name.slice(2).split('/');
+      return { provider_group, source };
+    }
+    return name;
+  };
+  return {
+    order: value.order.map(encode),
+    only: value.only,
+    ignore: value.ignore.map(encode)
+  };
+}
+
 function names(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  const seen: Record<string, boolean> = {};
+  const seen = new Set<string>();
   const result: string[] = [];
   value.forEach((item) => {
-    if (typeof item !== 'string') return;
-    const name = item.trim().toLowerCase();
-    if (!name || seen[name]) return;
-    seen[name] = true;
+    const name = selectorName(item);
+    if (!name || seen.has(name)) return;
+    seen.add(name);
     result.push(name);
   });
   return result;
@@ -54,9 +80,21 @@ export function selectProvider(
   name: string
 ): TokenProviderRouting {
   if (routing.order.indexOf(name) >= 0) return routing;
+  // Choosing a child narrows a whole-provider selection. Choosing the parent
+  // includes its children, so remove their redundant entries.
+  const order = routing.order.filter((selected) => {
+    if (name.startsWith('S:'))
+      return selected !== 'G:' + name.slice(2).split('/')[0];
+    if (name.startsWith('G:'))
+      return !selected.startsWith('S:' + name.slice(2) + '/');
+    return true;
+  });
   return {
-    order: routing.order.concat(name),
-    only: routing.only,
+    order: order.concat(name),
+    only:
+      routing.only ||
+      (routing.order.length === 0 &&
+        (name.startsWith('S:') || name.startsWith('G:'))),
     ignore: routing.ignore.filter((item) => item !== name)
   };
 }
@@ -114,18 +152,58 @@ export function toggleIgnoredProvider(
   };
 }
 
+function selectorsFor(source: TokenSource) {
+  const names = [source.name];
+  if (source.provider_group) names.push('G:' + source.provider_group);
+  if (source.provider_group && source.source)
+    names.push('S:' + source.provider_group + '/' + source.source);
+  return names;
+}
+
+/** Group and child choices, with the account's models aggregated at each level. */
+export function providerChoices(
+  rows: TokenSource[],
+  routing: TokenProviderRouting
+): TokenSource[] {
+  const choices = new Map<string, TokenSource>();
+  const models = new Map<string, Set<string>>();
+  const saved = new Set([...routing.order, ...routing.ignore]);
+  for (const row of rows) {
+    const group = row.provider_group;
+    for (const name of selectorsFor(row)) {
+      if (group && name === row.name && !saved.has(name)) continue;
+      if (!choices.has(name)) {
+        const label = name.startsWith('S:')
+          ? group + ' / ' + row.source
+          : name.startsWith('G:')
+          ? group!
+          : row.display_name;
+        choices.set(name, {
+          name,
+          display_name: label,
+          provider_group: group,
+          models: []
+        });
+        models.set(name, new Set());
+      }
+      for (const model of row.models) models.get(name)!.add(model);
+    }
+  }
+  return Array.from(choices.values(), (choice) => ({
+    ...choice,
+    models: Array.from(models.get(choice.name)!).sort()
+  }));
+}
+
 /** Providers named in the routing that the account cannot use right now. */
 export function unknownProviders(
   sources: TokenSource[],
   routing: TokenProviderRouting
 ): string[] {
-  const known: Record<string, boolean> = {};
-  sources.forEach((source) => {
-    known[source.name] = true;
-  });
+  const known = new Set(sources.flatMap(selectorsFor));
   return routing.order
     .concat(routing.ignore)
-    .filter((name) => !known[name])
+    .filter((name) => !known.has(name))
     .sort();
 }
 
@@ -134,7 +212,13 @@ export function usableSources(
   sources: TokenSource[],
   routing: TokenProviderRouting
 ): TokenSource[] {
-  return sources.filter((source) => providerAllowed(routing, source.name));
+  return sources.filter((source) => {
+    const selectors = selectorsFor(source);
+    return (
+      !routing.ignore.some((name) => selectors.includes(name)) &&
+      (!routing.only || routing.order.some((name) => selectors.includes(name)))
+    );
+  });
 }
 
 /** Models that no allowed provider serves. Shown as a warning before saving. */
