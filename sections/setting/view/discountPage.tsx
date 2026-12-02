@@ -28,6 +28,7 @@ import {
 import { Plus, Edit2, Trash2, Save, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import type { GroupConfigItem } from '@/lib/types/model-plaza';
+import { RegistrationBonusSettings } from '@/sections/setting/registration-bonus-settings';
 
 const breadcrumbItems = [
   { title: 'Dashboard', link: '/dashboard' },
@@ -258,6 +259,9 @@ export default function DiscountPage() {
           </h2>
         </div>
         <Separator />
+
+        {/* ==================== 注册赠送金额 ==================== */}
+        <RegistrationBonusSettings />
 
         <Tabs defaultValue="group-discount" className="space-y-4">
           <TabsList>

@@ -2511,6 +2511,711 @@ await section('管理员：成员的表单打开之后，主账号改了这个�
   );
 });
 
+// ================================================================ 注册赠送金额
+
+await section('管理员：注册赠送金额', async () => {
+  // 这一节放在后面：它改的是全站的选项，会让之后新建的账号带着余额。结束时改回 0。
+  const CARD = `document.querySelector('#registration-bonus')`;
+  const AMOUNT = `__q.text(document.querySelector('[data-testid=registration-bonus-amount]'))`;
+  const NOTE = `__q.text(document.querySelector('[data-testid=registration-bonus-unconfirmed]'))`;
+  const INPUT = inDialog('#registration-bonus-amount');
+  const PREVIEW = `__q.text(${inDialog(
+    '[data-testid=registration-bonus-preview]'
+  )})`;
+  const UNCERTAIN = 'the change may or may not have been saved';
+  const UNCONFIRMED = 'The last change could not be confirmed.';
+  const INVALID = 'The saved value is not a valid amount.';
+  const change = (label = 'Change amount') =>
+    `__q.byText('button', ${JSON.stringify(label)}, ${CARD})`;
+  const cardText = () => admin.js(`__q.text(${CARD})`);
+  const stored = async () =>
+    (await api('GET', '/api/option/', rootToken)).data.find(
+      (option) => option.key === 'QuotaForNewUser'
+    ).value;
+  const setOption = (key, value) =>
+    api('PUT', '/api/option/', rootToken, { key, value });
+  const setStored = (value) => setOption('QuotaForNewUser', value);
+  // 页面发给 /api/option 的请求（经过前端的代理）
+  const sent = (method) =>
+    admin.requests.filter(
+      ([verb, url]) => verb === method && url.endsWith('/api/option')
+    );
+  const saves = () => sent('PUT');
+  const reads = () => sent('GET');
+  // 管理员建一个新账号（与注册、OAuth 登录走同一个入库函数），返回它到手的余额和获赠额
+  const newAccount = async (name) => {
+    const created = await api('POST', '/api/user/', rootToken, {
+      username: name,
+      password: name + '-pass-1'
+    });
+    if (!created.ok) return { error: created.json };
+    const session = await login(name, name + '-pass-1');
+    const row = await adminUser(session.data.id);
+    return {
+      quota: row.quota,
+      gift: row.gift_quota,
+      token: session.data.access_token
+    };
+  };
+  const open = async (label) => {
+    await admin.click(change(label), '修改金额');
+    await admin.wait(`!!${INPUT}`, '弹窗打开');
+  };
+  // 拦住页面发给 /api/option 的请求。decide(method, atResponse) 决定每一个怎么处理：
+  // 'pass' 放行，'fail' 断开，{ json } 直接拿它当响应（请求不到后端）。
+  // 每个请求会停两次：发出之前、响应回来之后。返回的函数停止拦截，并给出被拦过的请求。
+  const intercept = async (decide) => {
+    const seen = [];
+    admin.eventHandlers.set('Fetch.requestPaused', (params) => {
+      const { requestId, request } = params;
+      const atResponse =
+        params.responseStatusCode !== undefined ||
+        params.responseErrorReason !== undefined;
+      if (!atResponse) seen.push(request.method);
+      const action = decide(request.method, atResponse);
+      let done;
+      if (action === 'fail')
+        done = admin.send('Fetch.failRequest', {
+          requestId,
+          errorReason: 'ConnectionReset'
+        });
+      else if (action === 'pass')
+        done = admin.send(
+          atResponse ? 'Fetch.continueResponse' : 'Fetch.continueRequest',
+          { requestId }
+        );
+      else
+        done = admin.send('Fetch.fulfillRequest', {
+          requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Content-Type', value: 'application/json' }
+          ],
+          body: Buffer.from(JSON.stringify(action.json)).toString('base64')
+        });
+      // 这里的错误只可能是页面已经跳走、请求不在了，不影响结果
+      done.catch(() => {});
+    });
+    await admin.send('Fetch.enable', {
+      patterns: ['Request', 'Response'].map((requestStage) => ({
+        urlPattern: '*/api/option',
+        requestStage
+      }))
+    });
+    return async () => {
+      await admin.send('Fetch.disable');
+      admin.eventHandlers.delete('Fetch.requestPaused');
+      return seen;
+    };
+  };
+  // 一个读取的响应：赠送额度是 quota 个额度单位（后端的另一个实例还没有同步时读到的就是旧值）
+  const optionList = (quota) => ({
+    json: {
+      success: true,
+      message: '',
+      data: [
+        { key: 'QuotaForNewUser', value: String(quota) },
+        { key: 'QuotaPerUnit', value: String(DOLLAR) }
+      ]
+    }
+  });
+
+  try {
+    check((await stored()) === '0', '（准备）后端的注册赠送额度是 0');
+    const plainBefore = (await adminUser(plainId)).quota;
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(`${AMOUNT} === 'Off'`, '卡片显示未开启');
+    const card = await cardText();
+    check(
+      card.includes('Registration bonus') &&
+        card.includes('New accounts start with no bonus balance.') &&
+        card.includes(
+          'Existing accounts and team member accounts are not affected.'
+        ),
+      '卡片上有标题和说明',
+      card
+    );
+    await admin.wait(`!!__q.row('Enterprise')`, '等级列表照常显示');
+    check(
+      (await admin.js(`__q.headers()`)).includes('Team seats'),
+      '等级列表的表头没有变'
+    );
+
+    // ---------------------------------------------------------------- 输入的校验
+    const before = saves().length;
+    await open();
+    check((await admin.js(`${INPUT}.value`)) === '0', '弹窗里是当前的金额 0');
+    check(
+      (await admin.js(PREVIEW)) === 'This is the current amount.',
+      '金额没有改动时预览写着与当前的相同'
+    );
+    await admin.fill(INPUT, '0.');
+    await sleep(200);
+    check(
+      !(await dialogText(admin)).includes('Enter a plain number'),
+      '输到一半（0.）时不报错',
+      await dialogText(admin)
+    );
+    await admin.fill(INPUT, '');
+    check(
+      !(await dialogText(admin)).includes('Enter an amount.'),
+      '清空输入框时先不报错'
+    );
+    await admin.click(dialogButton('Save'));
+    await admin.wait(
+      `__q.text(__q.dialog()).includes('Enter an amount.')`,
+      '空着点保存：提示输入金额'
+    );
+    for (const text of ['abc', '-1', '1e3', '1,000', '0.1234567', '0.']) {
+      await admin.fill(INPUT, text);
+      await admin.wait(
+        `__q.text(__q.dialog()).includes('Enter a plain number with up to 6 decimal places')`,
+        '不是普通十进制数时提示：' + text
+      );
+      await admin.click(dialogButton('Save'));
+    }
+    await sleep(300);
+    check(
+      saves().length === before && (await stored()) === '0',
+      '不合法的输入没有发出保存请求',
+      saves().slice(before)
+    );
+    await admin.screenshot(SHOTS + '/24-registration-bonus-invalid.png');
+
+    // ---------------------------------------------------------------- 设成 0.5 美元
+    await admin.fill(INPUT, '0.5');
+    await admin.wait(
+      `${PREVIEW} === 'Each new account will receive $0.50.'`,
+      '预览：每个新账号将获得 $0.50'
+    );
+    await admin.screenshot(SHOTS + '/25-registration-bonus-dialog.png');
+    const readsBefore = reads().length;
+    await admin.click(dialogButton('Save'));
+    await waitToast(admin, 'Registration bonus set to $0.50.');
+    await noDialog(admin);
+    await admin.wait(`${AMOUNT} === '$0.50'`, '卡片显示 $0.50');
+    check(
+      (await cardText()).includes('$0.50 per new account'),
+      '卡片写着每个新账号 $0.50'
+    );
+    check(
+      (await stored()) === String(DOLLAR / 2),
+      '后端存的是 250000 个额度单位',
+      await stored()
+    );
+    const first = saves().slice(before);
+    check(
+      first.length === 1 &&
+        first[0][2] ===
+          JSON.stringify({ key: 'QuotaForNewUser', value: '250000' }),
+      '只发了一次保存，只写这一个选项，值是字符串',
+      first
+    );
+    await sleep(300);
+    check(
+      reads().length === readsBefore,
+      '保存成功之后没有重新读取（别的实例这时可能还没有同步）',
+      reads().length - readsBefore
+    );
+    await admin.screenshot(SHOTS + '/26-registration-bonus-card.png');
+
+    const bonus1 = await newAccount('bonus1');
+    check(
+      bonus1.quota === DOLLAR / 2 && bonus1.gift === DOLLAR / 2,
+      '之后新建的账号余额是 $0.50，并记入获赠额',
+      bonus1
+    );
+    check(
+      (await adminUser(plainId)).quota === plainBefore,
+      '已有账号的余额没有变'
+    );
+    const member = await api('POST', '/api/sub-user/', bonus1.token, {
+      username: 'bonusmember',
+      password: 'bonusmember-pass-1'
+    });
+    check(member.ok, '（准备）新账号建一个团队成员', member.json);
+    if (member.ok) {
+      const row = await adminUser(member.data.id);
+      check(row.quota === 0 && row.gift_quota === 0, '团队成员账号没有赠送', {
+        quota: row.quota,
+        gift: row.gift_quota
+      });
+    }
+
+    // 重新打开页面：读回来的还是 $0.50
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(`${AMOUNT} === '$0.50'`, '刷新之后卡片还是 $0.50');
+    await open();
+    check(
+      (await admin.js(`${INPUT}.value`)) === '0.5',
+      '弹窗里是当前的金额 0.5'
+    );
+
+    // ---------------------------------------------------------------- 取消、回车保存
+    await admin.fill(INPUT, '9');
+    await admin.press('Escape');
+    await noDialog(admin);
+    check(
+      (await stored()) === String(DOLLAR / 2) &&
+        (await admin.js(AMOUNT)) === '$0.50',
+      '按 Esc 关掉弹窗不保存'
+    );
+    await open();
+    check(
+      (await admin.js(`${INPUT}.value`)) === '0.5',
+      '再打开时输入框回到当前的金额，不是上次没保存的 9'
+    );
+    await admin.fill(INPUT, '1.25');
+    await admin.press('Enter');
+    await waitToast(admin, 'Registration bonus set to $1.25.');
+    await noDialog(admin);
+    check(
+      (await stored()) === String(DOLLAR * 1.25),
+      '在输入框里按回车也能保存',
+      await stored()
+    );
+    check(
+      (await newAccount('bonus2')).quota === DOLLAR * 1.25,
+      '改了之后新建的账号按新的金额'
+    );
+
+    // ---------------------------------------------------------------- 页面上的读数是旧的
+    // 后端的另一个实例还没有同步时，页面读到的就是旧值。这里直接改后端来造出这个状态：
+    // 页面显示 $1.25，实际已经是 $3.00。管理员想定回 $1.25，输入的数和页面上的一样，也要能保存。
+    check(
+      (await setStored(String(DOLLAR * 3))).ok,
+      '（准备）页面还显示 $1.25，后端已经被改成 $3.00'
+    );
+    await open();
+    check(
+      (await admin.js(`${INPUT}.value`)) === '1.25' &&
+        (await admin.js(PREVIEW)) === 'This is the current amount.',
+      '弹窗里是页面上的 $1.25'
+    );
+    const beforeSame = saves().length;
+    await admin.click(dialogButton('Save'));
+    await noDialog(admin);
+    check(
+      saves().length === beforeSame + 1 &&
+        (await stored()) === String(DOLLAR * 1.25),
+      '金额和页面上显示的相同时也能保存：后端改回了 $1.25',
+      await stored()
+    );
+
+    // ---------------------------------------------------------------- 保存的结果不明
+    // 一、后端处理完了，响应没有回到页面；随后读到的正是刚提交的数：按保存成功处理
+    await open();
+    await admin.fill(INPUT, '2');
+    const readsA = reads().length;
+    const dropResponse = await admin.failRequests(
+      '*/api/option',
+      'PUT',
+      'Response'
+    );
+    await admin.click(dialogButton('Save'));
+    await waitToast(admin, 'Registration bonus set to $2.00.');
+    await noDialog(admin);
+    check(
+      (await dropResponse()) === 1,
+      '（准备）保存的请求到了后端，响应被拦掉了'
+    );
+    check(
+      (await stored()) === String(DOLLAR * 2) && reads().length === readsA + 1,
+      '响应没有回来时读了一遍，读到的就是刚提交的 $2.00',
+      { stored: await stored(), reads: reads().length - readsA }
+    );
+    check(
+      (await admin.js(AMOUNT)) === '$2.00' &&
+        !(await cardText()).includes(UNCONFIRMED),
+      '按保存成功处理：卡片显示 $2.00，没有“没有确认”的提示',
+      await cardText()
+    );
+
+    // 二、网络断了：保存的请求和随后的读取都没有到后端
+    await open();
+    await admin.fill(INPUT, '4');
+    let stop = await intercept(() => 'fail');
+    let seen;
+    try {
+      await admin.click(dialogButton('Save'));
+      await admin.wait(
+        `__q.text(__q.dialog()).includes('${UNCERTAIN}') && !${INPUT}.disabled`,
+        '请求没有到后端、读也读不到：提示结果不明'
+      );
+    } finally {
+      seen = await stop();
+    }
+    check(
+      seen.join() === 'PUT,GET',
+      '（准备）保存和随后的读取都被拦在了发出之前',
+      seen
+    );
+    check(
+      (await stored()) === String(DOLLAR * 2),
+      '后端的值没有变',
+      await stored()
+    );
+    check((await admin.js(`${INPUT}.value`)) === '4', '输入框里还是填的 4');
+    check(
+      (await admin.js(AMOUNT)) === '$2.00' &&
+        (await admin.js(NOTE)).includes(UNCONFIRMED) &&
+        !(await cardText()).includes('Unable to load'),
+      '卡片还显示原来的 $2.00，并提示上一次修改没有确认',
+      await cardText()
+    );
+    await admin.screenshot(SHOTS + '/29-registration-bonus-uncertain.png');
+    // 网络恢复之后再保存一次
+    await admin.click(dialogButton('Save'));
+    await waitToast(admin, 'Registration bonus set to $4.00.');
+    await noDialog(admin);
+    check(
+      (await stored()) === String(DOLLAR * 4),
+      '再保存一次生效',
+      await stored()
+    );
+    check(
+      (await admin.js(AMOUNT)) === '$4.00' &&
+        !(await cardText()).includes(UNCONFIRMED),
+      '保存成功之后卡片显示 $4.00，“没有确认”的提示消失',
+      await cardText()
+    );
+
+    // 三、后端处理完了，响应没有回来；随后读到的是旧值（落到了还没有同步的实例上）
+    await open();
+    await admin.fill(INPUT, '5');
+    stop = await intercept((method, atResponse) =>
+      method === 'GET' ? optionList(DOLLAR * 4) : atResponse ? 'fail' : 'pass'
+    );
+    try {
+      await admin.click(dialogButton('Save'));
+      await admin.wait(
+        `__q.text(__q.dialog()).includes('${UNCERTAIN}') && !${INPUT}.disabled`,
+        '读到的不是刚提交的数：仍然提示结果不明'
+      );
+    } finally {
+      seen = await stop();
+    }
+    check(
+      seen.join() === 'PUT,GET' && (await stored()) === String(DOLLAR * 5),
+      '（准备）这一次其实已经存上了 $5.00，读取拿到的是旧的 $4.00',
+      { seen, stored: await stored() }
+    );
+    await admin.click(dialogButton('Cancel'));
+    await noDialog(admin);
+    check(
+      (await admin.js(AMOUNT)) === '$4.00' &&
+        (await admin.js(NOTE)).includes(UNCONFIRMED),
+      '关掉弹窗之后卡片显示读到的 $4.00，并留着“没有确认”的提示',
+      await cardText()
+    );
+    await sleep(300);
+    await admin.screenshot(SHOTS + '/30-registration-bonus-unconfirmed.png');
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(`${AMOUNT} === '$5.00'`, '重新打开页面读到 $5.00');
+    check(
+      !(await cardText()).includes(UNCONFIRMED),
+      '重新打开页面之后没有“没有确认”的提示'
+    );
+
+    // 四、请求没有到后端，随后读到的是另一个数（别人改过）：照实显示读到的
+    await open();
+    await admin.fill(INPUT, '6');
+    stop = await intercept((method) =>
+      method === 'GET' ? optionList(DOLLAR * 7) : 'fail'
+    );
+    try {
+      await admin.click(dialogButton('Save'));
+      await admin.wait(
+        `__q.text(__q.dialog()).includes('${UNCERTAIN}') && !${INPUT}.disabled`,
+        '读到的是另一个数：提示结果不明'
+      );
+    } finally {
+      await stop();
+    }
+    check(
+      (await admin.js(AMOUNT)) === '$7.00' &&
+        (await admin.js(NOTE)).includes(UNCONFIRMED) &&
+        (await admin.js(PREVIEW)) === 'Each new account will receive $6.00.',
+      '卡片照实显示读到的 $7.00，弹窗里还是要保存的 $6.00',
+      await cardText()
+    );
+    await admin.click(dialogButton('Save'));
+    await waitToast(admin, 'Registration bonus set to $6.00.');
+    await noDialog(admin);
+    check(
+      (await stored()) === String(DOLLAR * 6) &&
+        (await admin.js(AMOUNT)) === '$6.00' &&
+        !(await cardText()).includes(UNCONFIRMED),
+      '再保存一次：后端和卡片都是 $6.00',
+      await cardText()
+    );
+
+    // 五、金额没有改动、响应没有回来：读到的和提交的一样，但也和提交之前一样，说明不了这次存上了没有
+    await open();
+    const dropSame = await admin.failRequests(
+      '*/api/option',
+      'PUT',
+      'Response'
+    );
+    try {
+      await admin.click(dialogButton('Save'));
+      await admin.wait(
+        `__q.text(__q.dialog()).includes('${UNCERTAIN}') && !${INPUT}.disabled`,
+        '金额没有改动时读到同一个数：仍然提示结果不明'
+      );
+    } finally {
+      await dropSame();
+    }
+    check(
+      (await admin.js(AMOUNT)) === '$6.00' &&
+        (await admin.js(NOTE)).includes(UNCONFIRMED),
+      '读到的数和提交之前一样时不当成已经确认',
+      await cardText()
+    );
+    await admin.click(dialogButton('Save'));
+    await noDialog(admin);
+    check(
+      (await stored()) === String(DOLLAR * 6) &&
+        !(await cardText()).includes(UNCONFIRMED),
+      '再保存一次成功，提示消失',
+      await cardText()
+    );
+
+    // ---------------------------------------------------------------- 后端明确拒绝
+    await open();
+    await admin.fill(INPUT, '8');
+    const readsRefused = reads().length;
+    stop = await intercept((method) =>
+      method === 'PUT'
+        ? { json: { success: false, message: 'Simulated refusal.' } }
+        : 'pass'
+    );
+    try {
+      await admin.click(dialogButton('Save'));
+      await admin.wait(
+        `__q.text(__q.dialog()).includes('Simulated refusal.') && !${INPUT}.disabled`,
+        '后端明确拒绝时显示它给的原因'
+      );
+    } finally {
+      await stop();
+    }
+    await sleep(300);
+    check(
+      !(await dialogText(admin)).includes(UNCERTAIN) &&
+        reads().length === readsRefused &&
+        !(await cardText()).includes(UNCONFIRMED) &&
+        (await admin.js(AMOUNT)) === '$6.00',
+      '明确的拒绝不算结果不明：没有去读，卡片不变，也没有“没有确认”的提示',
+      { dialog: await dialogText(admin), card: await cardText() }
+    );
+    await admin.click(dialogButton('Cancel'));
+    await noDialog(admin);
+    await open();
+    check(
+      !(await dialogText(admin)).includes('Simulated refusal.') &&
+        (await admin.js(`${INPUT}.value`)) === '6',
+      '再打开弹窗时上一次的提示已经清掉，输入框回到当前的金额'
+    );
+    await admin.press('Escape');
+    await noDialog(admin);
+
+    // ---------------------------------------------------------------- 读取失败和重试
+    const dropLoad = await admin.failRequests('*/api/option', 'GET', 'Request');
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(
+      `__q.text(${CARD}).includes('Unable to load the registration bonus.')`,
+      '读不到当前的金额时提示加载失败'
+    );
+    check(
+      (await admin.js(`${change()}.disabled`)) === true &&
+        !(await cardText()).includes('$'),
+      '读不到时不显示金额，也不能修改'
+    );
+    await admin.wait(`!!__q.row('Enterprise')`, '等级列表不受影响');
+    await dropLoad();
+    await admin.click(`__q.byText('button', 'Retry', ${CARD})`, '重试');
+    await admin.wait(`${AMOUNT} === '$6.00'`, '重试之后显示 $6.00');
+
+    // ---------------------------------------------------------------- 库里的值不是金额
+    // 两头带空白的值后端解析失败、按 0 赠送：卡片不能去掉空白把它显示成 $0.50
+    check(
+      (await setStored(' 250000')).ok && (await stored()) === ' 250000',
+      '（准备）直接把选项写成带空白的值，后端原样存下'
+    );
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(
+      `__q.text(${CARD}).includes('${INVALID}')`,
+      '库里的值带空白时提示重新设置'
+    );
+    check(
+      !(await cardText()).includes('$0.50'),
+      '带空白的值没有被当成 $0.50 显示',
+      await cardText()
+    );
+    check(
+      (await newAccount('bonus4')).quota === 0,
+      '后端这时按 0 赠送：新建的账号没有余额'
+    );
+
+    // 负数后端会照着发：金额照实显示，同时提示改掉
+    check((await setStored('-500000')).ok, '（准备）直接把选项写成负数');
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(`${AMOUNT} === '-$1.00'`, '库里是负数时照实显示 -$1.00');
+    check(
+      (await cardText()).includes(INVALID),
+      '负数旁边提示重新设置',
+      await cardText()
+    );
+    await admin.screenshot(SHOTS + '/31-registration-bonus-negative.png');
+    check(
+      (await newAccount('bonus5')).quota === -DOLLAR,
+      '后端这时照着发：新建的账号余额是 -$1.00'
+    );
+    await open();
+    check(
+      (await admin.js(`${INPUT}.value`)) === '',
+      '负数不填进输入框，由管理员重新填'
+    );
+    await admin.press('Escape');
+    await noDialog(admin);
+
+    check((await setStored('abc')).ok, '（准备）直接把选项写成不是数字的值');
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(
+      `__q.text(${CARD}).includes('${INVALID}')`,
+      '库里的值不是整数时提示重新设置'
+    );
+    await open();
+    check((await admin.js(`${INPUT}.value`)) === '', '弹窗里的输入框是空的');
+    await admin.fill(INPUT, '0.000002');
+    await admin.wait(
+      `${PREVIEW} === 'Each new account will receive $0.000002.'`,
+      '不足一分钱的金额照实预览'
+    );
+    await admin.click(dialogButton('Save'));
+    await waitToast(admin, 'Registration bonus set to $0.000002.');
+    check((await stored()) === '1', '存成 1 个额度单位', await stored());
+    await noDialog(admin);
+
+    // ---------------------------------------------------------------- 换算比例跟着后端
+    // 页面用的是同一次读取里后端的 QuotaPerUnit，不是写死的 500000，也不是 localStorage 里的。
+    // 两头带空白的比例后端照常用（它先去空白再解析），页面也要认
+    check(
+      (await setOption('QuotaPerUnit', ' ' + DOLLAR + ' ')).ok &&
+        (await setStored(String(DOLLAR / 2))).ok,
+      '（准备）换算比例写成两头带空白的 " 500000 "，赠送额度 250000'
+    );
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(
+      `${AMOUNT} === '$0.50'`,
+      '换算比例两头带空白时卡片照常显示 $0.50'
+    );
+    check(
+      (await newAccount('bonus6')).quota === DOLLAR / 2,
+      '后端这时照常赠送 250000 个额度单位'
+    );
+
+    check(
+      (await setOption('QuotaPerUnit', String(DOLLAR * 2))).ok,
+      '（准备）后端改成一美元 1000000 个额度单位，赠送额度还是 250000'
+    );
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(
+      `${AMOUNT} === '$0.25'`,
+      '按后端的比例显示：250000 个额度单位是 $0.25'
+    );
+    await open();
+    check(
+      (await admin.js(`${INPUT}.value`)) === '0.25',
+      '弹窗里按后端的比例是 0.25'
+    );
+    await admin.fill(INPUT, '0.5');
+    await admin.click(dialogButton('Save'));
+    await waitToast(admin, 'Registration bonus set to $0.50.');
+    check(
+      (await stored()) === String(DOLLAR),
+      '按后端的比例保存：$0.50 存成 500000 个额度单位',
+      await stored()
+    );
+    await noDialog(admin);
+    check(
+      (await setOption('QuotaPerUnit', String(DOLLAR))).ok,
+      '（准备）把比例改回 500000'
+    );
+
+    // ---------------------------------------------------------------- 中文和手机宽度
+    await admin.js(
+      `document.cookie = 'linkinfra-locale=zh; Path=/; Max-Age=3600'; localStorage.setItem('ezlink-locale-v2', 'zh')`
+    );
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(
+      `__q.text(${CARD}).includes('注册赠送金额')`,
+      '中文界面的卡片'
+    );
+    const zhCard = await cardText();
+    for (const word of [
+      '新账号创建时赠送的余额。',
+      '修改金额',
+      '每个新账号',
+      '只对之后创建的账号生效，已有账号和团队成员账号不受影响。',
+      '修改后最长需要几分钟才会在所有服务器上生效。'
+    ])
+      check(zhCard.includes(word), '中文：' + word, zhCard);
+    await open('修改金额');
+    await admin.fill(INPUT, '0');
+    await admin.wait(
+      `${PREVIEW} === '新账号将不会获得赠送余额。'`,
+      '中文的预览'
+    );
+    const zhDialog = await dialogText(admin);
+    check(
+      zhDialog.includes(
+        '设置每个新账号创建时获得的赠送余额，填 0 表示不赠送。'
+      ) && zhDialog.includes('金额（美元）'),
+      '弹窗是中文',
+      zhDialog
+    );
+    await sleep(300);
+    await admin.screenshot(SHOTS + '/27-registration-bonus-zh.png');
+    await admin.click(dialogButton('保存'));
+    await waitToast(admin, '已关闭注册赠送。');
+    await noDialog(admin);
+    await admin.wait(`${AMOUNT} === '未开启'`, '卡片显示未开启');
+    check((await stored()) === '0', '改回 0', await stored());
+    check(
+      (await newAccount('bonus3')).quota === 0,
+      '改回 0 之后新建的账号没有余额'
+    );
+
+    await admin.setViewport(390, 844, true);
+    await admin.goto(WEB + '/dashboard/setting/discount');
+    await admin.wait(`${AMOUNT} === '未开启'`, '手机宽度下的卡片');
+    await sleep(500);
+    const box = await admin.js(
+      `(() => { const c = ${CARD}.getBoundingClientRect(), b = ${change(
+        '修改金额'
+      )}.getBoundingClientRect(); return [c.left, c.right, b.left, b.right, window.innerWidth]; })()`
+    );
+    check(
+      box[0] >= 0 && box[1] <= box[4] && box[2] >= box[0] && box[3] <= box[1],
+      '390px 宽度下卡片和按钮都在屏幕以内',
+      box
+    );
+    await admin.screenshot(SHOTS + '/28-registration-bonus-mobile.png');
+  } finally {
+    // 中途失败也要改回 0、英文和桌面宽度：后面的检查按这个状态写
+    await admin.send('Fetch.disable').catch(() => {});
+    admin.eventHandlers.delete('Fetch.requestPaused');
+    await setOption('QuotaPerUnit', String(DOLLAR));
+    await setStored('0');
+    await admin.setViewport(1440, 900);
+    await admin.js(
+      `document.cookie = 'linkinfra-locale=en; Path=/; Max-Age=3600'; localStorage.setItem('ezlink-locale-v2', 'en')`
+    );
+  }
+  check((await stored()) === '0', '（收尾）注册赠送额度是 0');
+});
+
 // ================================================================ 页面错误
 
 await section('页面里的脚本错误', async () => {

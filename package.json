@@ -19,6 +19,7 @@
     "test:oauth-login": "node --test scripts/test-oauth-login.cjs",
     "test:log-tokens": "node --test scripts/test-log-tokens.cjs",
     "test:team": "node --test scripts/test-team.cjs scripts/test-account-profile.cjs",
+    "test:registration-bonus": "node --test scripts/test-registration-bonus.cjs",
     "format": "prettier . --write",
     "prepare": "husky"
   },
