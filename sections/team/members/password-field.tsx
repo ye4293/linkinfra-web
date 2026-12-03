@@ -1,7 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  RefreshCw
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { useText } from '@/components/locale-text';
 import { Button } from '@/components/ui/button';
@@ -41,8 +48,8 @@ export function PasswordField({
       <Label htmlFor={id}>
         {label} <span className="text-destructive">*</span>
       </Label>
-      <div className="flex gap-2">
-        <div className="relative flex-1">
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
           <Input
             id={id}
             // 不写成 "password"：浏览器会把主账号自己保存的密码填进来
@@ -61,7 +68,7 @@ export function PasswordField({
             variant="ghost"
             size="sm"
             onClick={() => setVisible((current) => !current)}
-            className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 p-0"
+            className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 p-0 text-muted-foreground hover:text-foreground"
             aria-label={tr(visible ? 'Hide password' : 'Show password')}
           >
             {visible ? (
@@ -76,9 +83,9 @@ export function PasswordField({
           variant="outline"
           onClick={generate}
           disabled={disabled}
-          className="shrink-0 gap-2"
+          className="shrink-0 gap-1.5 px-3"
         >
-          <RefreshCw className="h-4 w-4" />
+          <RefreshCw className="h-3.5 w-3.5" />
           {tr('Generate')}
         </Button>
       </div>
@@ -131,25 +138,49 @@ export function SignInDetails({
 
   return (
     <div className="space-y-3">
-      <dl className="space-y-2 rounded-md border bg-muted/40 p-4 text-sm">
+      <dl className="divide-y divide-border/60 rounded-xl border border-border/80 bg-muted/35 px-3.5 py-1 text-sm">
         {[
           [tr('Sign-in page'), signInUrl],
           [tr('Username'), username],
           [tr('Password'), password]
         ].map(([name, value]) => (
-          <div key={name} className="flex flex-wrap gap-x-3 gap-y-1">
-            <dt className="w-24 shrink-0 text-muted-foreground">{name}</dt>
-            <dd className="min-w-0 select-all break-all font-mono">{value}</dd>
+          <div
+            key={name}
+            className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
+          >
+            <dt className="w-24 shrink-0 text-xs font-medium text-muted-foreground">
+              {name}
+            </dt>
+            <dd className="min-w-0 select-all break-all font-mono text-xs text-foreground sm:text-sm">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
-      <p className="text-xs text-muted-foreground">
-        {tr(
-          'Copy the password now. It is not stored in readable form and cannot be shown again; you can reset it at any time.'
+
+      <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+        <AlertTriangle
+          aria-hidden="true"
+          className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+        />
+        <p>
+          {tr(
+            'Copy the password now. It is not stored in readable form and cannot be shown again; you can reset it at any time.'
+          )}
+        </p>
+      </div>
+
+      <Button
+        type="button"
+        variant="outline"
+        onClick={copy}
+        className="w-full gap-2 sm:w-auto"
+      >
+        {copied ? (
+          <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+        ) : (
+          <Copy className="h-4 w-4" />
         )}
-      </p>
-      <Button type="button" variant="outline" onClick={copy} className="gap-2">
-        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
         {tr('Copy sign-in details')}
       </Button>
     </div>

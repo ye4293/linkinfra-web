@@ -43,7 +43,8 @@ import {
   Link2,
   Plus,
   Save,
-  UserRound
+  UserRound,
+  Users
 } from 'lucide-react';
 import {
   parseChannelRatios,
@@ -551,43 +552,58 @@ export default function UserForm() {
                     )}
                   </div>
                   {isMember && (
-                    <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                      Team member of{' '}
-                      <Link
-                        href={`/dashboard/user/${ownerId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        account #{ownerId}
-                      </Link>
-                      . Its pricing tier and channel discounts are those of the
-                      owner account; its balance is allocated by the owner.
-                    </p>
+                    <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-3.5 py-3 text-sm leading-relaxed text-muted-foreground">
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <Users aria-hidden="true" className="h-4 w-4" />
+                      </span>
+                      <p className="min-w-0">
+                        Team member of{' '}
+                        <Link
+                          href={`/dashboard/user/${ownerId}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          account #{ownerId}
+                        </Link>
+                        . Its pricing tier and channel discounts are those of
+                        the owner account; its balance is allocated by the
+                        owner.
+                      </p>
+                    </div>
                   )}
                   {seatsEditable && (
-                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                      <FormField
-                        control={form.control}
-                        name="sub_user_seats"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Team seats</FormLabel>
-                            <FormControl>
-                              <Input
-                                inputMode="numeric"
-                                placeholder="Follows the tier"
-                                {...field}
-                                value={field.value ?? ''}
-                              />
-                            </FormControl>
-                            <p className="text-xs text-muted-foreground">
-                              How many member accounts this user can create.
-                              Leave empty to use the number set for the
-                              user&apos;s tier; 0 means none.
-                            </p>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                    <div className="rounded-xl border border-border/80 bg-muted/20 p-4">
+                      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                        <FormField
+                          control={form.control}
+                          name="sub_user_seats"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel className="flex items-center gap-1.5">
+                                <Users
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 text-primary"
+                                />
+                                Team seats
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  inputMode="numeric"
+                                  placeholder="Follows the tier"
+                                  className="bg-background tabular-nums"
+                                  {...field}
+                                  value={field.value ?? ''}
+                                />
+                              </FormControl>
+                              <p className="text-xs leading-relaxed text-muted-foreground">
+                                How many member accounts this user can create.
+                                Leave empty to use the number set for the
+                                user&apos;s tier; 0 means none.
+                              </p>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
                     </div>
                   )}
                 </section>

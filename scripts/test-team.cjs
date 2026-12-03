@@ -439,9 +439,17 @@ test('generated passwords are valid, unambiguous and use the supplied randomness
 
 test('each transfer type says which way the money moved', () => {
   const directions = { 1: 'out', 2: 'in', 3: 'in', 4: 'out', 5: 'none' };
+  const tones = {
+    1: 'allocate',
+    2: 'reclaim',
+    3: 'returned',
+    4: 'overdraft',
+    5: 'clawback'
+  };
   for (const [type, direction] of Object.entries(directions)) {
     const info = team.transferTypeInfo(Number(type));
     assert.equal(info.direction, direction, type);
+    assert.equal(info.tone, tones[type], type);
     assert.notEqual(info.label, '');
     assert.notEqual(info.description, '');
   }
@@ -449,7 +457,8 @@ test('each transfer type says which way the money moved', () => {
   assert.deepEqual(team.transferTypeInfo(9), {
     label: 'Type 9',
     description: '',
-    direction: 'none'
+    direction: 'none',
+    tone: 'neutral'
   });
   assert.deepEqual(
     team.TRANSFER_TYPE_OPTIONS.map((option) => option.value),
@@ -591,4 +600,112 @@ test('failures whose outcome is unknown are told apart from rejections', () => {
     ok: true,
     data: 1
   });
+});
+
+// ---------------------------------------------------------------- 列表边界与展示辅助
+
+test('pagination query parameters are clamped to valid bounds', () => {
+  assert.equal(team.clampTeamPage(1), 1);
+  assert.equal(team.clampTeamPage(3), 3);
+  assert.equal(team.clampTeamPage('4'), 4);
+  assert.equal(team.clampTeamPage(2.9), 2);
+  for (const invalid of [0, -1, -99, NaN, Infinity, -Infinity, null, '', 'x'])
+    assert.equal(team.clampTeamPage(invalid), 1, JSON.stringify(invalid));
+
+  assert.equal(team.clampTeamPageSize(10, 100, 10), 10);
+  assert.equal(team.clampTeamPageSize(50, 100, 10), 50);
+  assert.equal(team.clampTeamPageSize(500, 100, 10), 100);
+  assert.equal(team.clampTeamPageSize('25', 100, 10), 25);
+  for (const invalid of [0, -10, NaN, Infinity, null, '', 'abc'])
+    assert.equal(
+      team.clampTeamPageSize(invalid, 100, 10),
+      10,
+      JSON.stringify(invalid)
+    );
+});
+
+test('seat usage state handles empty, partial, full, lowered and zero-limit seats', () => {
+  assert.deepEqual(
+    team.seatUsageState({ seats_used: 0, seat_limit: 5, quota_total: 0 }),
+    {
+      used: 0,
+      limit: 5,
+      percent: 0,
+      full: false,
+      overLimit: false,
+      tone: 'normal'
+    }
+  );
+  assert.deepEqual(
+    team.seatUsageState({ seats_used: 2, seat_limit: 5, quota_total: 0 }),
+    {
+      used: 2,
+      limit: 5,
+      percent: 40,
+      full: false,
+      overLimit: false,
+      tone: 'normal'
+    }
+  );
+  assert.deepEqual(
+    team.seatUsageState({ seats_used: 5, seat_limit: 5, quota_total: 0 }),
+    {
+      used: 5,
+      limit: 5,
+      percent: 100,
+      full: true,
+      overLimit: false,
+      tone: 'full'
+    }
+  );
+  // 管理员调低席位后，已用大于上限
+  assert.deepEqual(
+    team.seatUsageState({ seats_used: 4, seat_limit: 2, quota_total: 0 }),
+    {
+      used: 4,
+      limit: 2,
+      percent: 100,
+      full: true,
+      overLimit: true,
+      tone: 'over'
+    }
+  );
+  // 席位调为 0 但还有存量成员
+  assert.deepEqual(
+    team.seatUsageState({ seats_used: 2, seat_limit: 0, quota_total: 0 }),
+    {
+      used: 2,
+      limit: 0,
+      percent: 100,
+      full: true,
+      overLimit: true,
+      tone: 'over'
+    }
+  );
+  // 初始 0 / 0
+  assert.deepEqual(
+    team.seatUsageState({ seats_used: 0, seat_limit: 0, quota_total: 0 }),
+    {
+      used: 0,
+      limit: 0,
+      percent: 0,
+      full: true,
+      overLimit: false,
+      tone: 'normal'
+    }
+  );
+});
+
+test('member initials produce clean 1-2 character monograms across ASCII and CJK', () => {
+  assert.equal(team.memberInitials('alice'), 'AL');
+  assert.equal(team.memberInitials('alice', 'Alice Chen'), 'AC');
+  assert.equal(
+    team.memberInitials('alice_dev', 'Alice Chen — AI Platform'),
+    'AC'
+  );
+  assert.equal(team.memberInitials('dev-01'), 'D0');
+  assert.equal(team.memberInitials('x'), 'X');
+  assert.equal(team.memberInitials('zhangsan', '张三（算法推理组）'), '张');
+  assert.equal(team.memberInitials('李四'), '李');
+  assert.equal(team.memberInitials('   ', ''), '?');
 });

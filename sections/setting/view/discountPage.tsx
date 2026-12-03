@@ -266,22 +266,26 @@ export default function DiscountPage() {
 
           {/* ==================== 用户分组折扣 Tab ==================== */}
           <TabsContent value="group-discount" className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">
                   Manage user groups and their corresponding discount rates. The
                   rate is a percentage: 100 means no discount, 50 means 50% off.
                 </p>
               </div>
-              <Button onClick={openCreateDialog} size="sm">
+              <Button
+                onClick={openCreateDialog}
+                size="sm"
+                className="w-full shrink-0 sm:w-auto"
+              >
                 <Plus className="mr-2 h-4 w-4" />
                 Add group
               </Button>
             </div>
 
             {/* 分组列表表格 */}
-            <div className="rounded-md border">
-              <Table>
+            <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-sm">
+              <Table className="min-w-[760px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-[120px]">Group key</TableHead>
@@ -383,7 +387,7 @@ export default function DiscountPage() {
 
       {/* ==================== 新增/编辑 Dialog ==================== */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-[480px]">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl p-5 sm:max-w-[480px] sm:p-6">
           <DialogHeader>
             <DialogTitle>
               {editingGroup ? 'Edit group' : 'Add group'}
@@ -452,7 +456,7 @@ export default function DiscountPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="upgrade_threshold_usd">
                   Upgrade threshold ($)
@@ -555,7 +559,7 @@ export default function DiscountPage() {
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
               variant="outline"
               onClick={() => setDialogOpen(false)}
@@ -577,7 +581,7 @@ export default function DiscountPage() {
 
       {/* ==================== 删除确认 Dialog ==================== */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent className="sm:max-w-[400px]">
+        <DialogContent className="w-[calc(100vw-1.5rem)] rounded-xl p-5 sm:max-w-[400px] sm:p-6">
           <DialogHeader>
             <DialogTitle>Confirm deletion</DialogTitle>
             <DialogDescription>
@@ -585,7 +589,7 @@ export default function DiscountPage() {
               undone.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
               variant="outline"
               onClick={() => setDeleteDialogOpen(false)}

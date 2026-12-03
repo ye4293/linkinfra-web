@@ -495,5 +495,10 @@
   "{name} removed. {amount} was charged to your balance for their overdraft.": "已删除 {name}，该成员的透支 {amount} 已从你的余额中扣除。",
   "The request may or may not have been applied: its result did not come back. Your balance now shows {amount}. Check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。你的余额现在是 {amount}。请先核对成员列表，再决定要不要重试。",
   "The request may or may not have been applied: its result did not come back. Reload this page and check the member list before trying again.": "这次请求可能已经生效，也可能没有：结果没有返回。请刷新页面并核对成员列表，再决定要不要重试。",
-  "The request may or may not have been applied: its result did not come back. Checking your balance…": "这次请求可能已经生效，也可能没有：结果没有返回。正在读取你现在的余额…"
+  "The request may or may not have been applied: its result did not come back. Checking your balance…": "这次请求可能已经生效，也可能没有：结果没有返回。正在读取你现在的余额…",
+  "Clear member filter": "清除成员筛选",
+  "No members have been created yet. Use Add member above to create the first seat.": "还没有创建成员账号，点击上方的“添加成员”即可开通第一个席位。",
+  "No balance transfers match the current filters.": "当前筛选条件下没有余额流水。",
+  "No balance transfers yet.": "还没有余额流水记录。",
+  "Up to 31 days": "最长 31 天"
 }

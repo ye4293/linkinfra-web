@@ -1,6 +1,7 @@
 'use client';
 
 import { searchParams } from '@/lib/searchparams';
+import { clampTeamPage, clampTeamPageSize } from '@/lib/team';
 import { useQueryState } from 'nuqs';
 import { useCallback, useMemo } from 'react';
 import { MEMBER_PAGE_MAX } from '../api';
@@ -20,11 +21,11 @@ export function useMemberFilters() {
     'status',
     searchParams.status.withOptions({ shallow: true }).withDefault('')
   );
-  const [page, setPage] = useQueryState(
+  const [rawPage, setPage] = useQueryState(
     'page',
     searchParams.page.withOptions({ shallow: true }).withDefault(1)
   );
-  const [pageSize, setPageSize] = useQueryState(
+  const [rawPageSize, setPageSize] = useQueryState(
     'limit',
     searchParams.limit.withOptions({ shallow: true }).withDefault(10)
   );
@@ -45,11 +46,10 @@ export function useMemberFilters() {
     setSearchQuery,
     statusFilter,
     setStatusFilter,
-    page,
+    page: clampTeamPage(rawPage, 1),
     setPage,
-    // 地址栏里的每页条数可能比接口的上限大：按上限算，否则接口只返回上限那么多条，
-    // 页数却按更大的数算，后面的成员翻不到。
-    pageSize: Math.min(pageSize, MEMBER_PAGE_MAX),
+    // 地址栏里的每页条数可能小于 1 或比接口的上限大：统一限制在 [1, MEMBER_PAGE_MAX]
+    pageSize: clampTeamPageSize(rawPageSize, MEMBER_PAGE_MAX, 10),
     setPageSize,
     resetFilters,
     isAnyFilterActive

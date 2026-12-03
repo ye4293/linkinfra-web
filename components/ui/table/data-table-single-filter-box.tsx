@@ -57,27 +57,34 @@ export function DataTableSingleFilterBox({
 
   const resetFilter = () => setFilterValue(null);
 
+  const selectedLabel =
+    options.find((option) => option.value === selectedValue)?.label ||
+    selectedValue;
+
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="border-dashed">
-          <PlusCircledIcon className="mr-2 h-4 w-4" />
-          {title}
+        <Button variant="outline" className="max-w-full border-dashed">
+          <PlusCircledIcon className="mr-2 h-4 w-4 shrink-0" />
+          <span className="shrink-0">{title}</span>
           {selectedValue && (
             <>
-              <Separator orientation="vertical" className="mx-2 h-4" />
+              <Separator orientation="vertical" className="mx-2 h-4 shrink-0" />
               <Badge
                 variant="secondary"
-                className="rounded-sm px-1 font-normal"
+                className="max-w-[140px] truncate rounded-sm px-1 font-normal sm:max-w-[200px]"
+                title={selectedLabel}
               >
-                {options.find((option) => option.value === selectedValue)
-                  ?.label || selectedValue}
+                {selectedLabel}
               </Badge>
             </>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[200px] p-0" align="start">
+      <PopoverContent
+        className="w-[240px] max-w-[calc(100vw-2rem)] p-0"
+        align="start"
+      >
         <Command>
           <CommandInput placeholder={title} />
           <CommandList>
@@ -90,7 +97,7 @@ export function DataTableSingleFilterBox({
                 >
                   <div
                     className={cn(
-                      'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-primary',
+                      'mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-primary',
                       selectedValue === option.value
                         ? 'bg-primary text-primary-foreground'
                         : 'opacity-50 [&_svg]:invisible'
@@ -100,11 +107,13 @@ export function DataTableSingleFilterBox({
                   </div>
                   {option.icon && (
                     <option.icon
-                      className="mr-2 h-4 w-4 text-muted-foreground"
+                      className="mr-2 h-4 w-4 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
                   )}
-                  <span>{option.label}</span>
+                  <span className="min-w-0 truncate" title={option.label}>
+                    {option.label}
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { Wallet } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Wallet } from 'lucide-react';
 import { useText } from '@/components/locale-text';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import { renderQuota } from '@/utils/render';
 
 /**
@@ -13,36 +14,58 @@ import { renderQuota } from '@/utils/render';
  */
 export default function MemberBillingNotice({ quota }: { quota: number }) {
   const tr = useText();
+  const formatted = String(renderQuota(quota));
+
   return (
-    <div className="space-y-4">
-      <Card className="border-none bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md">
-        <CardContent className="flex items-center gap-4 p-6">
-          <div className="rounded-full bg-white/20 p-3">
-            <Wallet className="h-7 w-7 text-white" />
+    <div className="space-y-4 sm:space-y-5">
+      <Card className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
+        <div className="h-1.5 w-full bg-gradient-to-r from-primary/70 via-sky-500/40 to-transparent" />
+        <CardContent className="flex items-center gap-4 p-5 sm:p-6">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">
+            <Wallet className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <p className="mb-1 text-sm font-medium text-blue-100">
+            <p className="text-xs font-medium text-muted-foreground sm:text-sm">
               {tr('Current balance')}
             </p>
-            <h2 className="truncate text-2xl font-bold tracking-tight">
-              {renderQuota(quota)}
+            <h2
+              className={cn(
+                'mt-0.5 truncate text-2xl font-bold tabular-nums tracking-tight sm:text-3xl',
+                quota < 0 ? 'text-destructive' : 'text-foreground'
+              )}
+              title={formatted}
+            >
+              {formatted}
             </h2>
           </div>
         </CardContent>
       </Card>
-      <Card>
-        <CardContent className="space-y-3 p-6">
-          <h2 className="text-lg font-semibold">
-            {tr('Your balance is allocated by your team owner')}
-          </h2>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            {tr(
-              'This is a team member account. Top-ups, redemption codes and referral rewards are not available here. Ask the owner of your team to allocate more balance when you need it.'
-            )}
-          </p>
-          <Button asChild variant="outline">
-            <Link href="/dashboard">{tr('Back to console')}</Link>
-          </Button>
+
+      <Card className="rounded-2xl border-border/80 shadow-sm">
+        <CardContent className="space-y-4 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+              <ShieldCheck className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 space-y-1.5">
+              <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+                {tr('Your balance is allocated by your team owner')}
+              </h2>
+              <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                {tr(
+                  'This is a team member account. Top-ups, redemption codes and referral rewards are not available here. Ask the owner of your team to allocate more balance when you need it.'
+                )}
+              </p>
+            </div>
+          </div>
+          <div>
+            <Button asChild variant="outline" className="gap-2 rounded-lg">
+              <Link href="/dashboard">
+                <ArrowLeft className="h-4 w-4" />
+                {tr('Back to console')}
+              </Link>
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

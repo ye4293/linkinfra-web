@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useText } from '@/components/locale-text';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -23,6 +23,7 @@ import {
   dollarsToQuota,
   formatQuota
 } from '@/lib/team';
+import { cn } from '@/lib/utils';
 import { QuotaMoveResult, moveMemberQuota, ownBalance } from '../api';
 
 interface Props {
@@ -152,15 +153,20 @@ export function QuotaDialog({
     onClose();
   };
 
+  const ownerBalanceText =
+    ownerQuota === null ? '-' : formatQuota(ownerQuota, quotaPerUnit);
+  const memberBalanceText = formatQuota(member.quota, quotaPerUnit);
+  const FlowIcon = allocating ? ArrowRight : ArrowLeft;
+
   return (
     <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
-      <DialogContent className="sm:max-w-[440px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl p-5 sm:max-w-[450px] sm:p-6">
         <form onSubmit={submit} noValidate>
           <DialogHeader>
             <DialogTitle>
               {tr(allocating ? 'Allocate balance' : 'Reclaim balance')}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="leading-relaxed">
               {tr(
                 allocating
                   ? 'Move balance from your account to {name}.'
@@ -171,31 +177,65 @@ export function QuotaDialog({
           </DialogHeader>
 
           <div className="space-y-4 py-4">
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div className="rounded-md border p-3">
-                <dt className="text-xs text-muted-foreground">
+            <div className="relative grid grid-cols-2 gap-3 text-sm">
+              <div
+                className={cn(
+                  'min-w-0 rounded-xl border p-3.5 transition-colors',
+                  !allocating
+                    ? 'border-primary/30 bg-primary/[0.04]'
+                    : 'border-border/80 bg-muted/25'
+                )}
+              >
+                <dt className="truncate text-xs text-muted-foreground">
                   {tr('Your balance')}
                 </dt>
-                <dd className="mt-1 font-semibold tabular-nums">
-                  {ownerQuota === null
-                    ? '-'
-                    : formatQuota(ownerQuota, quotaPerUnit)}
+                <dd
+                  className={cn(
+                    'mt-1 truncate text-base font-semibold tabular-nums',
+                    ownerQuota !== null && ownerQuota < 0
+                      ? 'text-destructive'
+                      : 'text-foreground'
+                  )}
+                  title={ownerBalanceText}
+                >
+                  {ownerBalanceText}
                 </dd>
               </div>
-              <div className="rounded-md border p-3">
-                <dt className="text-xs text-muted-foreground">
+
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm"
+              >
+                <FlowIcon className="h-3.5 w-3.5 text-primary" />
+              </span>
+
+              <div
+                className={cn(
+                  'min-w-0 rounded-xl border p-3.5 transition-colors',
+                  allocating
+                    ? 'border-primary/30 bg-primary/[0.04]'
+                    : 'border-border/80 bg-muted/25'
+                )}
+              >
+                <dt className="truncate text-xs text-muted-foreground">
                   {tr("Member's balance")}
                 </dt>
-                <dd className="mt-1 font-semibold tabular-nums">
-                  {formatQuota(member.quota, quotaPerUnit)}
+                <dd
+                  className={cn(
+                    'mt-1 truncate text-base font-semibold tabular-nums',
+                    member.quota < 0 ? 'text-destructive' : 'text-foreground'
+                  )}
+                  title={memberBalanceText}
+                >
+                  {memberBalanceText}
                 </dd>
               </div>
-            </dl>
+            </div>
 
             <div className="space-y-2">
               <Label htmlFor="quota-amount">{tr('Amount (USD)')}</Label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-muted-foreground">
                   $
                 </span>
                 <Input
@@ -204,7 +244,7 @@ export function QuotaDialog({
                   autoComplete="off"
                   autoFocus
                   placeholder="0.00"
-                  className="pl-7"
+                  className="pl-7 tabular-nums"
                   value={all ? '' : amount}
                   onChange={(event) => setAmount(event.target.value)}
                   disabled={saving || all}
@@ -217,7 +257,14 @@ export function QuotaDialog({
             </div>
 
             {!allocating && (
-              <div className="flex items-start gap-2">
+              <div
+                className={cn(
+                  'flex items-start gap-3 rounded-xl border p-3.5 transition-colors',
+                  all
+                    ? 'border-primary/35 bg-primary/[0.05]'
+                    : 'border-border/80 bg-muted/25'
+                )}
+              >
                 <Checkbox
                   id="quota-all"
                   checked={all}
@@ -226,10 +273,13 @@ export function QuotaDialog({
                   className="mt-0.5"
                 />
                 <div className="space-y-1">
-                  <Label htmlFor="quota-all" className="cursor-pointer">
+                  <Label
+                    htmlFor="quota-all"
+                    className="cursor-pointer font-medium"
+                  >
                     {tr('Reclaim the entire balance')}
                   </Label>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     {tr(
                       'Takes whatever balance the member has at the moment you confirm.'
                     )}
@@ -239,7 +289,7 @@ export function QuotaDialog({
             )}
 
             {!allocating && (
-              <p className="text-xs text-muted-foreground">
+              <p className="rounded-lg bg-muted/45 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 {tr(
                   'Requests the member already has in progress are still charged. If that leaves their balance below zero, the difference is charged to your balance.'
                 )}
@@ -247,7 +297,7 @@ export function QuotaDialog({
             )}
 
             {failure && (
-              <Alert variant="destructive">
+              <Alert variant="destructive" className="rounded-xl">
                 <AlertDescription>
                   {tr(failure.text, failure.values)}
                 </AlertDescription>
@@ -255,7 +305,7 @@ export function QuotaDialog({
             )}
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
               type="button"
               variant="outline"

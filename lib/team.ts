@@ -56,6 +56,14 @@ export const TRANSFER_RECLAIM_DELETED = 3;
 export const TRANSFER_SETTLE_DEBT = 4;
 export const TRANSFER_REFUND_CLAWBACK = 5;
 
+export type TransferTone =
+  | 'allocate'
+  | 'reclaim'
+  | 'returned'
+  | 'overdraft'
+  | 'clawback'
+  | 'neutral';
+
 export interface TransferTypeInfo {
   /** 英文文案，同时是 locales/interface-zh.json 里的 key。 */
   label: string;
@@ -65,36 +73,42 @@ export interface TransferTypeInfo {
    * none 是成员的余额减少了但钱没有回到主账号（退款扣回）。
    */
   direction: 'out' | 'in' | 'none';
+  tone: TransferTone;
 }
 
 const TRANSFER_TYPE_INFO: Record<number, TransferTypeInfo> = {
   [TRANSFER_ALLOCATE]: {
     label: 'Allocated',
     description: 'Moved from your balance to the member.',
-    direction: 'out'
+    direction: 'out',
+    tone: 'allocate'
   },
   [TRANSFER_RECLAIM]: {
     label: 'Reclaimed',
     description: 'Moved from the member back to your balance.',
-    direction: 'in'
+    direction: 'in',
+    tone: 'reclaim'
   },
   [TRANSFER_RECLAIM_DELETED]: {
     label: 'Returned after removal',
     description:
       'Balance left on a removed member account, returned to your balance.',
-    direction: 'in'
+    direction: 'in',
+    tone: 'returned'
   },
   [TRANSFER_SETTLE_DEBT]: {
     label: 'Overdraft covered',
     description:
       'The member spent more than their balance; the difference was charged to your balance.',
-    direction: 'out'
+    direction: 'out',
+    tone: 'overdraft'
   },
   [TRANSFER_REFUND_CLAWBACK]: {
     label: 'Refund clawback',
     description:
       'A payment on your account was refunded and your own balance did not cover it, so the rest was deducted from this member.',
-    direction: 'none'
+    direction: 'none',
+    tone: 'clawback'
   }
 };
 
@@ -104,7 +118,8 @@ export function transferTypeInfo(type: number): TransferTypeInfo {
     TRANSFER_TYPE_INFO[type] ?? {
       label: `Type ${type}`,
       description: '',
-      direction: 'none'
+      direction: 'none',
+      tone: 'neutral'
     }
   );
 }
@@ -441,4 +456,91 @@ export function readApiResult<T>(status: number, body: unknown): ApiResult<T> {
     status,
     ...(uncertain ? { uncertain: true } : {})
   };
+}
+
+// ---------------------------------------------------------------- 列表边界与展示辅助
+
+/** 规整地址栏里的页码：小于 1、非整数、NaN 一律回退到默认第一页。 */
+export function clampTeamPage(raw: unknown, fallback = 1): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  const page = Math.trunc(num);
+  return page >= 1 ? page : fallback;
+}
+
+/** 规整地址栏里的每页条数：限制在 [1, max] 之间，非法值回退到 fallback。 */
+export function clampTeamPageSize(
+  raw: unknown,
+  max = 100,
+  fallback = 10
+): number {
+  const safeMax = Math.max(1, Math.trunc(max));
+  const safeFallback = Math.min(Math.max(1, Math.trunc(fallback)), safeMax);
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) return safeFallback;
+  const size = Math.trunc(num);
+  if (size < 1) return safeFallback;
+  return Math.min(size, safeMax);
+}
+
+export interface SeatUsageState {
+  used: number;
+  limit: number;
+  /** 0 到 100 的进度百分比。 */
+  percent: number;
+  full: boolean;
+  overLimit: boolean;
+  tone: 'normal' | 'full' | 'over';
+}
+
+/** 计算席位占用的边界状态（正常、已满、席位调低后超限、上限为 0 等）。 */
+export function seatUsageState(summary: TeamSummary): SeatUsageState {
+  const used =
+    Number.isFinite(summary.seats_used) && summary.seats_used > 0
+      ? Math.trunc(summary.seats_used)
+      : 0;
+  const limit =
+    Number.isFinite(summary.seat_limit) && summary.seat_limit > 0
+      ? Math.trunc(summary.seat_limit)
+      : 0;
+  const overLimit = used > limit;
+  const full = used >= limit;
+  const percent =
+    limit > 0
+      ? Math.min(100, Math.max(0, Math.round((used / limit) * 100)))
+      : used > 0
+      ? 100
+      : 0;
+  const tone = overLimit ? 'over' : full && limit > 0 ? 'full' : 'normal';
+  return { used, limit, percent, full, overLimit, tone };
+}
+
+/**
+ * 生成成员头像的缩写（1 到 2 个字符）：优先取显示名，包含中日韩文字时取首个汉字，
+ * 英文多词取前两词首字母，单词取前两个字母并大写。
+ */
+export function memberInitials(
+  username: string,
+  displayName?: string | null
+): string {
+  const source = (displayName?.trim() || username.trim()).replace(/\s+/g, ' ');
+  if (!source) return '?';
+  const chars = Array.from(source);
+  const firstCjk = chars.find((ch) =>
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
+      ch
+    )
+  );
+  if (firstCjk) return firstCjk;
+  const parts = source
+    .split(/[^A-Za-z0-9]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return ((parts[0][0] ?? '') + (parts[1][0] ?? '')).toUpperCase();
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return chars[0].toUpperCase();
 }

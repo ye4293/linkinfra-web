@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, CircleCheck, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useText } from '@/components/locale-text';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -75,11 +75,11 @@ export function EditMemberDialog({ member, onClose, onSaved }: Props) {
 
   return (
     <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl p-5 sm:max-w-[420px] sm:p-6">
         <form onSubmit={submit} noValidate>
           <DialogHeader>
             <DialogTitle>{tr('Edit member')}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="leading-relaxed">
               {tr('Change the display name of {name}.', {
                 name: member.username
               })}
@@ -110,12 +110,12 @@ export function EditMemberDialog({ member, onClose, onSaved }: Props) {
               </p>
             </div>
             {failure && (
-              <Alert variant="destructive">
+              <Alert variant="destructive" className="rounded-xl">
                 <AlertDescription>{tr(failure)}</AlertDescription>
               </Alert>
             )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
               type="button"
               variant="outline"
@@ -177,12 +177,18 @@ export function ResetPasswordDialog({ member, onClose, onSaved }: Props) {
 
   return (
     <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl p-5 sm:max-w-[460px] sm:p-6">
         {done ? (
           <>
             <DialogHeader>
-              <DialogTitle>{tr('Password updated')}</DialogTitle>
-              <DialogDescription>
+              <DialogTitle className="flex items-center gap-2">
+                <CircleCheck
+                  aria-hidden="true"
+                  className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                />
+                {tr('Password updated')}
+              </DialogTitle>
+              <DialogDescription className="leading-relaxed">
                 {tr(
                   'The console sessions {name} had open no longer work; they need to sign in with the new password. Their API keys keep working.',
                   { name: member.username }
@@ -190,8 +196,12 @@ export function ResetPasswordDialog({ member, onClose, onSaved }: Props) {
               </DialogDescription>
             </DialogHeader>
             <SignInDetails username={member.username} password={password} />
-            <DialogFooter>
-              <Button type="button" onClick={onClose}>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                className="w-full sm:w-auto"
+                onClick={onClose}
+              >
                 {tr('Done')}
               </Button>
             </DialogFooter>
@@ -200,7 +210,7 @@ export function ResetPasswordDialog({ member, onClose, onSaved }: Props) {
           <form onSubmit={submit} noValidate>
             <DialogHeader>
               <DialogTitle>{tr('Reset password')}</DialogTitle>
-              <DialogDescription>
+              <DialogDescription className="leading-relaxed">
                 {tr(
                   'Set a new password for {name}. Their current console sessions stop working right away; their API keys keep working.',
                   { name: member.username }
@@ -217,12 +227,12 @@ export function ResetPasswordDialog({ member, onClose, onSaved }: Props) {
                 disabled={saving}
               />
               {failure && (
-                <Alert variant="destructive">
+                <Alert variant="destructive" className="rounded-xl">
                   <AlertDescription>{tr(failure)}</AlertDescription>
                 </Alert>
               )}
             </div>
-            <DialogFooter>
+            <DialogFooter className="gap-2 sm:gap-0">
               <Button
                 type="button"
                 variant="outline"
@@ -302,46 +312,56 @@ export function RemoveMemberDialog({
   const balance = formatQuota(Math.abs(member.quota), quotaPerUnit);
   return (
     <Dialog open onOpenChange={(next) => !next && !removing && onClose()}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl p-5 sm:max-w-[460px] sm:p-6">
         <DialogHeader>
-          <DialogTitle>
-            {tr('Remove {name}?', { name: member.username })}
+          <DialogTitle className="flex items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+              <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <span className="truncate">
+              {tr('Remove {name}?', { name: member.username })}
+            </span>
           </DialogTitle>
           <DialogDescription>{tr('This cannot be undone.')}</DialogDescription>
         </DialogHeader>
-        <ul className="list-disc space-y-2 py-2 pl-5 text-sm text-muted-foreground">
-          <li>
-            {tr(
-              'Their sign-in, console access and API keys stop working immediately.'
+
+        <div className="rounded-xl border border-destructive/25 bg-destructive/[0.04] px-4 py-3.5">
+          <ul className="list-disc space-y-2 pl-4 text-sm leading-relaxed text-muted-foreground">
+            <li>
+              {tr(
+                'Their sign-in, console access and API keys stop working immediately.'
+              )}
+            </li>
+            {member.quota > 0 && (
+              <li className="font-medium text-emerald-700 dark:text-emerald-300">
+                {tr('Their remaining balance ({amount}) returns to you.', {
+                  amount: balance
+                })}
+              </li>
             )}
-          </li>
-          {member.quota > 0 && (
+            {member.quota < 0 && (
+              <li className="font-medium text-destructive">
+                {tr('Their overdraft ({amount}) is charged to your balance.', {
+                  amount: balance
+                })}
+              </li>
+            )}
             <li>
-              {tr('Their remaining balance ({amount}) returns to you.', {
-                amount: balance
-              })}
+              {tr('Their usage and balance history stay available to you.')}
             </li>
-          )}
-          {member.quota < 0 && (
             <li>
-              {tr('Their overdraft ({amount}) is charged to your balance.', {
-                amount: balance
-              })}
+              {tr('The seat becomes free and the username can be used again.')}
             </li>
-          )}
-          <li>
-            {tr('Their usage and balance history stay available to you.')}
-          </li>
-          <li>
-            {tr('The seat becomes free and the username can be used again.')}
-          </li>
-        </ul>
+          </ul>
+        </div>
+
         {failure && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="rounded-xl">
             <AlertDescription>{tr(failure)}</AlertDescription>
           </Alert>
         )}
-        <DialogFooter>
+
+        <DialogFooter className="gap-2 sm:gap-0">
           <Button
             type="button"
             variant="outline"

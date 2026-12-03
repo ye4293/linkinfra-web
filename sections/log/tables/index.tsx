@@ -1422,7 +1422,7 @@ export default function LogTable({
               filterValue={typeFilter}
             />
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 sm:w-auto sm:min-w-[240px] sm:flex-1">
             <DateTimeRangePicker
               value={dateTimeRange}
               onValueChange={(newRange) => {
@@ -1448,7 +1448,7 @@ export default function LogTable({
       {scoped && fetchError && (
         <div
           role="alert"
-          className="rounded-md border border-destructive/50 px-4 py-3 text-sm text-destructive"
+          className="rounded-xl border border-destructive/40 bg-destructive/[0.04] px-4 py-3 text-sm text-destructive"
         >
           <LocaleText>{fetchError}</LocaleText>
         </div>
