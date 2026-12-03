@@ -1,4 +1,6 @@
 {
+  "Your effective discount": "你的实际折扣",
+  "Discounts include your account pricing. A range means the rate varies by channel or model.": "已按你的账户折算。同一来源下渠道或模型折扣不同时，显示折扣范围。",
   "Edit API key": "编辑 API 密钥",
   "Key settings": "密钥设置",
   "Key name": "密钥名称",

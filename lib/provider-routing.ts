@@ -245,18 +245,18 @@ export interface SourceGroup {
   key: string;
   label: string;
   children: TokenSource[];
-  channel_discount?: TokenSource['channel_discount'];
+  effective_discount?: TokenSource['effective_discount'];
 }
 
 function mergeDiscount(
-  a: TokenSource['channel_discount'],
-  b: TokenSource['channel_discount']
+  a: TokenSource['effective_discount'],
+  b: TokenSource['effective_discount']
 ) {
   if (
     !b ||
     !Number.isFinite(b.min) ||
     !Number.isFinite(b.max) ||
-    b.min <= 0 ||
+    b.min < 0 ||
     b.max < b.min
   )
     return a;
@@ -287,9 +287,9 @@ export function groupSources(rows: TokenSource[]): SourceGroup[] {
       item = { key, label, children: [] };
       groups.set(key, item);
     }
-    item.channel_discount = mergeDiscount(
-      item.channel_discount,
-      row.channel_discount
+    item.effective_discount = mergeDiscount(
+      item.effective_discount,
+      row.effective_discount
     );
     if (!group || !row.source) continue;
     const name = 'S:' + group + '/' + row.source;
@@ -299,9 +299,9 @@ export function groupSources(rows: TokenSource[]): SourceGroup[] {
       item.children.push(child);
       children.set(name, child);
     }
-    child.channel_discount = mergeDiscount(
-      child.channel_discount,
-      row.channel_discount
+    child.effective_discount = mergeDiscount(
+      child.effective_discount,
+      row.effective_discount
     );
   }
   return Array.from(groups.values());

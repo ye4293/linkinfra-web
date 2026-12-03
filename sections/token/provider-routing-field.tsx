@@ -55,7 +55,7 @@ function SortableProvider({
   name: string;
   index: number;
   label: string;
-  discount: TokenSource['channel_discount'];
+  discount: TokenSource['effective_discount'];
   unavailable: boolean;
   onRemove: () => void;
 }) {
@@ -153,8 +153,8 @@ export const ProviderRoutingField = memo(function ProviderRoutingField({
     () =>
       new Map(
         groups.flatMap((g) => [
-          [g.key, g.channel_discount] as const,
-          ...g.children.map((c) => [c.name, c.channel_discount] as const)
+          [g.key, g.effective_discount] as const,
+          ...g.children.map((c) => [c.name, c.effective_discount] as const)
         ])
       ),
     [groups]

@@ -25,6 +25,7 @@ export interface TokenProviderRouting {
 
 /** A provider the current account can route to (GET /api/token/sources) */
 export interface TokenSource {
+  effective_discount?: { min: number; max: number };
   channel_discount?: { min: number; max: number };
   provider_group?: string;
   source?: string;

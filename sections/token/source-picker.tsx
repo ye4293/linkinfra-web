@@ -43,7 +43,7 @@ function Tick({ state }: { state: boolean | 'mixed' }) {
 export function SourcePrice({
   discount
 }: {
-  discount: TokenSource['channel_discount'];
+  discount: TokenSource['effective_discount'];
 }) {
   const tr = useText();
   const { lang } = useLocale();
@@ -63,7 +63,7 @@ export function SourcePrice({
   }
   return (
     <span
-      title={tr('Channel discount')}
+      title={tr('Your effective discount')}
       className={cn(
         'shrink-0 text-xs tabular-nums text-muted-foreground sm:text-sm',
         max < 1 && 'text-emerald-700 dark:text-emerald-400'
@@ -183,7 +183,7 @@ export function SourcePicker({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="mt-1">
             {tr(
-              'Expand a provider to choose sources. Prices show channel discounts.'
+              'Discounts include your account pricing. A range means the rate varies by channel or model.'
             )}
           </DialogDescription>
         </header>
@@ -270,13 +270,12 @@ export function SourcePicker({
                     )}
                     <span className="break-words">{group.label}</span>
                   </button>
-                  {children.length ? (
+                  {!!children.length && (
                     <span className="px-2 text-xs tabular-nums text-muted-foreground">
                       {checked}/{keys.length}
                     </span>
-                  ) : (
-                    <SourcePrice discount={group.channel_discount} />
                   )}
+                  <SourcePrice discount={group.effective_discount} />
                 </div>
                 {expanded &&
                   children.map((child) => {
@@ -313,7 +312,7 @@ export function SourcePicker({
                         <span className="min-w-0 flex-1 break-words">
                           {child.display_name}
                         </span>
-                        <SourcePrice discount={child.channel_discount} />
+                        <SourcePrice discount={child.effective_discount} />
                       </button>
                     );
                   })}
