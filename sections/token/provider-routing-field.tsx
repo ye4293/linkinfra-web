@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   DndContext,
   KeyboardSensor,
@@ -22,7 +22,7 @@ import {
   verticalListSortingStrategy
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { AlertTriangle, GripVertical, X } from 'lucide-react';
+import { AlertTriangle, GripVertical, Route, X } from 'lucide-react';
 import { useText } from '@/components/locale-text';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -115,7 +115,7 @@ function SortableProvider({
   );
 }
 
-export function ProviderRoutingField({
+export const ProviderRoutingField = memo(function ProviderRoutingField({
   value,
   onChange,
   sources,
@@ -174,119 +174,125 @@ export function ProviderRoutingField({
   };
 
   return (
-    <section className="space-y-4 rounded-xl border p-4 sm:p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="font-semibold">{tr('Provider routing')}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {value.order.length
-              ? tr('Drag to change priority.')
-              : tr('All available providers, default order')}
-          </p>
-        </div>
-        <SourcePicker
-          groups={groups}
-          value={value}
-          onChange={onChange}
-          mode="order"
-          disabled={loadFailed || !groups.length}
-        />
-      </div>
-      {loadFailed && <p role="status">{tr('Unable to load providers.')}</p>}
-      {value.order.length > 0 && (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-          onDragEnd={handleDragEnd}
-        >
-          <SortableContext
-            items={value.order}
-            strategy={verticalListSortingStrategy}
-          >
-            <ol className="space-y-2">
-              {value.order.map((name, index) => (
-                <SortableProvider
-                  key={name}
-                  name={name}
-                  index={index}
-                  label={labelOf(name)}
-                  discount={prices.get(name)}
-                  unavailable={!loadFailed && !byName[name]}
-                  onRemove={() => onChange(deselectProvider(value, name))}
-                />
-              ))}
-            </ol>
-          </SortableContext>
-        </DndContext>
-      )}
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="provider-routing-only">
-            {tr('Only selected providers')}
-          </Label>
-          <p className="text-sm text-muted-foreground">
-            {value.order.length === 0
-              ? tr('Select at least one provider to turn this on.')
-              : tr(
-                  'When off, the other providers are used after the selected ones. When on, requests never leave the selection.'
-                )}
-          </p>
-        </div>
-        <Switch
-          id="provider-routing-only"
-          checked={value.only}
-          disabled={value.order.length === 0}
-          onCheckedChange={(checked) =>
-            onChange(setOnlySelected(value, checked))
-          }
-        />
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-3 border-t pt-3">
-          <Label>{tr('Ignore providers')}</Label>
+    <section className="min-w-0 rounded-xl border bg-card text-card-foreground shadow-sm">
+      <h2 className="flex items-center gap-2 border-b px-4 py-4 text-base font-semibold sm:px-5">
+        <Route size={17} className="text-primary" aria-hidden />
+        {tr('Provider routing')}
+      </h2>
+      <div className="space-y-4 p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-medium">{tr('Source priority')}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {value.order.length
+                ? tr('Drag to change priority.')
+                : tr('All available providers, default order')}
+            </p>
+          </div>
           <SourcePicker
             groups={groups}
             value={value}
             onChange={onChange}
-            mode="ignore"
+            mode="order"
             disabled={loadFailed || !groups.length}
           />
         </div>
-        {value.ignore.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {value.ignore.map((name) => (
-              <Badge
-                key={name}
-                variant="secondary"
-                className="gap-1 pr-1 font-normal"
-              >
-                {labelOf(name)}
-                <button
-                  type="button"
-                  className="rounded-sm p-0.5 hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onChange(toggleIgnoredProvider(value, name))}
-                  aria-label={tr('Remove {name}', { name: labelOf(name) })}
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </Badge>
-            ))}
+        {loadFailed && <p role="status">{tr('Unable to load providers.')}</p>}
+        {value.order.length > 0 && (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+            onDragEnd={handleDragEnd}
+          >
+            <SortableContext
+              items={value.order}
+              strategy={verticalListSortingStrategy}
+            >
+              <ol className="space-y-2">
+                {value.order.map((name, index) => (
+                  <SortableProvider
+                    key={name}
+                    name={name}
+                    index={index}
+                    label={labelOf(name)}
+                    discount={prices.get(name)}
+                    unavailable={!loadFailed && !byName[name]}
+                    onRemove={() => onChange(deselectProvider(value, name))}
+                  />
+                ))}
+              </ol>
+            </SortableContext>
+          </DndContext>
+        )}
+        <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/60 p-3">
+          <div className="space-y-1">
+            <Label htmlFor="provider-routing-only">
+              {tr('Only selected providers')}
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              {value.order.length === 0
+                ? tr('Select at least one provider to turn this on.')
+                : tr(
+                    'When off, the other providers are used after the selected ones. When on, requests never leave the selection.'
+                  )}
+            </p>
           </div>
+          <Switch
+            id="provider-routing-only"
+            checked={value.only}
+            disabled={value.order.length === 0}
+            onCheckedChange={(checked) =>
+              onChange(setOnlySelected(value, checked))
+            }
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3 border-t pt-3">
+            <Label>{tr('Ignore providers')}</Label>
+            <SourcePicker
+              groups={groups}
+              value={value}
+              onChange={onChange}
+              mode="ignore"
+              disabled={loadFailed || !groups.length}
+            />
+          </div>
+          {value.ignore.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {value.ignore.map((name) => (
+                <Badge
+                  key={name}
+                  variant="secondary"
+                  className="gap-1 pr-1 font-normal"
+                >
+                  {labelOf(name)}
+                  <button
+                    type="button"
+                    className="rounded-sm p-0.5 hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => onChange(toggleIgnoredProvider(value, name))}
+                    aria-label={tr('Remove {name}', { name: labelOf(name) })}
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {nothingUsable && (
+          <Alert variant="destructive">
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            <AlertDescription>
+              {tr(
+                'No provider is left for this key. Requests will fail until you change the routing.'
+              )}
+            </AlertDescription>
+          </Alert>
         )}
       </div>
-
-      {nothingUsable && (
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-          <AlertDescription>
-            {tr(
-              'No provider is left for this key. Requests will fail until you change the routing.'
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
     </section>
   );
-}
+});

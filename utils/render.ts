@@ -64,16 +64,13 @@ export function renderQuota(quota: number, digits = 2, display = true) {
  * @param {number} digits - 小数点后要显示的位数。默认为 2。
  * @returns {number} - 渲染的配额数作为浮点数。
  */
+export function getQuotaPerUnit() {
+  const unit = Number(localStorage.getItem('quota_per_unit'));
+  return Number.isFinite(unit) && unit > 0 ? unit : 500000;
+}
+
 export function renderQuotaNum(quota: number, digits = 2) {
-  // 从本地存储中获取每单位配额
-  let quotaPerUnit: string | number =
-    localStorage.getItem('quota_per_unit') || 0;
-  // 将每单位配额转换为浮点数
-  quotaPerUnit = parseFloat(quotaPerUnit as string);
-  // 计算结果并将其转换为具有指定位数的字符串
-  const result = (quota / quotaPerUnit).toFixed(digits);
-  // 将结果字符串转换回浮点数并返回
-  return parseFloat(result);
+  return Number((quota / getQuotaPerUnit()).toFixed(digits));
 }
 
 export function renderQuotaWithPrompt(quota: number, digits = 2) {

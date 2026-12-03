@@ -1,0 +1,16 @@
+.layout {
+  container-type: inline-size;
+}
+
+.fields {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+}
+
+@container (min-width: 48rem) {
+  .fields:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+}

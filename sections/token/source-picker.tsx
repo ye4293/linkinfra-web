@@ -21,6 +21,11 @@ import {
 } from '@/lib/provider-routing';
 import type { TokenSource, TokenProviderRouting } from '@/lib/types/token';
 
+const priceFormats = {
+  en: new Intl.NumberFormat('en', { maximumFractionDigits: 2 }),
+  zh: new Intl.NumberFormat('zh', { maximumFractionDigits: 2 })
+};
+
 function Tick({ state }: { state: boolean | 'mixed' }) {
   return (
     <span
@@ -44,8 +49,7 @@ export function SourcePrice({
   const { lang } = useLocale();
   if (!discount) return null;
   const { min, max } = discount;
-  const fmt = (v: number) =>
-    new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(v);
+  const fmt = priceFormats[lang].format;
   let label = tr('List price');
   if (min !== 1 || max !== 1) {
     if (max <= 1) {
@@ -90,24 +94,26 @@ export function SourcePicker({
   const [error, setError] = useState('');
   const title = mode === 'order' ? tr('Select sources') : tr('Exclude sources');
   const needle = query.trim().toLowerCase();
-  const visible = groups.flatMap((group) => {
-    const parentMatch =
-      group.label.toLowerCase().includes(needle) ||
-      group.key.toLowerCase().includes(needle);
-    const children = parentMatch
-      ? group.children
-      : group.children.filter((row) =>
-          row.display_name.toLowerCase().includes(needle)
-        );
-    if (!parentMatch && !children.length) return [];
-    return [
-      {
-        group,
-        children,
-        whole: parentMatch
-      }
-    ];
-  });
+  const visible = !open
+    ? []
+    : groups.flatMap((group) => {
+        const parentMatch =
+          group.label.toLowerCase().includes(needle) ||
+          group.key.toLowerCase().includes(needle);
+        const children = parentMatch
+          ? group.children
+          : group.children.filter((row) =>
+              row.display_name.toLowerCase().includes(needle)
+            );
+        if (!parentMatch && !children.length) return [];
+        return [
+          {
+            group,
+            children,
+            whole: parentMatch
+          }
+        ];
+      });
   function apply(next: TokenProviderRouting) {
     if (next.order.length > 32 || next.ignore.length > 32) {
       setError(tr('Choose up to 32 routing entries.'));
@@ -118,11 +124,13 @@ export function SourcePicker({
   }
   const keysFor = (group: SourceGroup) =>
     group.children.length ? group.children.map((s) => s.name) : [group.key];
-  const count = groups.reduce(
-    (n, g) =>
-      n + keysFor(g).filter((k) => sourceChecked(value, mode, g, k)).length,
-    0
-  );
+  const count = !open
+    ? 0
+    : groups.reduce(
+        (n, g) =>
+          n + keysFor(g).filter((k) => sourceChecked(value, mode, g, k)).length,
+        0
+      );
   function bulk(on: boolean) {
     if (!on && !needle) {
       apply({
@@ -158,7 +166,12 @@ export function SourcePicker({
       <DialogTrigger asChild>
         <Button
           type="button"
-          variant={mode === 'order' ? 'default' : 'outline'}
+          variant="outline"
+          className={cn(
+            'shrink-0 whitespace-nowrap',
+            mode === 'order' &&
+              'border-primary/30 text-primary hover:bg-primary/5 hover:text-primary'
+          )}
           size="sm"
           disabled={disabled}
         >
@@ -250,7 +263,7 @@ export function SourcePicker({
                       <ChevronDown
                         size={15}
                         className={cn(
-                          'shrink-0 transition-transform',
+                          'shrink-0 motion-safe:transition-transform',
                           !expanded && '-rotate-90'
                         )}
                       />
@@ -291,7 +304,10 @@ export function SourcePicker({
                             )
                           )
                         }
-                        className="flex min-h-11 w-full items-center gap-3 rounded-md py-2 pl-12 pr-4 text-left text-sm hover:bg-muted focus-visible:ring-inset"
+                        className={cn(
+                          'flex min-h-11 w-full items-center gap-3 rounded-md py-2 pl-12 pr-4 text-left text-sm hover:bg-muted focus-visible:ring-inset',
+                          selected && 'bg-primary/5'
+                        )}
                       >
                         <Tick state={selected} />
                         <span className="min-w-0 flex-1 break-words">

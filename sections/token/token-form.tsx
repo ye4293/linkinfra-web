@@ -23,12 +23,18 @@ import {
   FormMessage
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { CalendarIcon } from '@radix-ui/react-icons';
+import {
+  CalendarDays,
+  KeyRound,
+  Loader2,
+  SlidersHorizontal
+} from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import styles from './token-form.module.css';
 import { addDays, format, addMonths, addHours, addMinutes } from 'date-fns';
-import { renderQuotaNum } from '@/utils/render';
+import { getQuotaPerUnit, renderQuotaNum } from '@/utils/render';
 import { Token, TokenProviderRouting, TokenSource } from '@/lib/types/token';
 import {
   EMPTY_PROVIDER_ROUTING,
@@ -51,10 +57,12 @@ const makeFormSchema = (required: string) =>
     unlimited_quota: z.boolean().optional() // 新增: 是否是无限配额
   });
 
-interface ParamsOption extends Partial<Token> {
-  // group?: string;
-  // models?: string;
-}
+const expiryPresets = [
+  { label: '1 minute', from: addMinutes },
+  { label: '1 hour', from: addHours },
+  { label: '1 day', from: addDays },
+  { label: '1 month', from: addMonths }
+];
 
 export default function TokenForm({
   create = false,
@@ -77,8 +85,9 @@ export default function TokenForm({
   const tokenId = create ? 'create' : params.tokenId;
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isExpired, setIsExpired] = useState<boolean>(true);
-  const [tokenData, setTokenData] = useState<Object | null>(null);
+  const [preset, setPreset] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [tokenData, setTokenData] = useState<Token | null>(null);
   const [displayValue, setDisplayValue] = useState<string>(''); // 用于管理显示的美元金额
   // Provider routing lives outside the validated form fields: the backend validates it on save.
   const [routing, setRouting] = useState<TokenProviderRouting>(
@@ -137,7 +146,7 @@ export default function TokenForm({
       const { data } = await res.json();
       setTokenData(data);
       setRouting(readProviderRouting(data.provider_routing));
-      setIsExpired(data.expired_time === -1 ? true : false);
+      setPreset(null);
       setIsLoading(false);
 
       // 填充表单数据
@@ -164,58 +173,38 @@ export default function TokenForm({
     getTokenDetail();
   }, [tokenId, form]);
 
-  useEffect(() => {
-    // Force re-render when unlimited_quota changes
-    const currentQuota = form.getValues('remain_quota');
-    form.setValue('remain_quota', currentQuota);
-    // 同步显示值
-    if (currentQuota !== undefined) {
-      setDisplayValue(renderQuotaNum(currentQuota).toString());
-    }
-  }, [form, unlimitedQuota]);
-
   if (isLoading && tokenId !== 'create') {
     return (
-      <Card className="mx-auto w-full">
-        <CardHeader>
-          <CardTitle className="text-left text-2xl font-bold">
-            <Skeleton className="h-8 w-48" />
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-8">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="space-y-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-10 w-full" />
+      <div className={styles.layout} aria-busy="true">
+        <Skeleton className="mb-5 h-11 w-52" />
+        <div className={styles.fields}>
+          {[3, 2].map((count) => (
+            <div key={count} className="space-y-6 rounded-xl border p-5">
+              <Skeleton className="h-5 w-32" />
+              {Array.from({ length: count }, (_, i) => (
+                <div key={i} className="space-y-2">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              ))}
             </div>
           ))}
-          <div className="flex gap-4">
-            <Skeleton className="h-10 w-24" />
-            <Skeleton className="h-10 w-24" />
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   }
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
-    // console.log(values);
-    const params: ParamsOption = {
+    const params: Partial<Token> = {
       ...tokenData,
       ...values,
       expired_time: values.expired_time
         ? Math.floor(values.expired_time.getTime() / 1000)
         : -1
     };
-    // if (params.expired_time) {
-    //   // params.expired_time = isExpired ? -1 : Math.floor(params.expired_time.getTime() / 1000);
-    //   params.expired_time = isExpired ? -1 : params.expired_time;
-    // }
-    if (isExpired) params.expired_time = -1;
     // Send the routing only while its section is on screen; otherwise leave it as saved.
     if (showRouting) params.provider_routing = writeProviderRouting(routing);
     else delete params.provider_routing;
-    // params.type = Number(params.type);
     try {
       const res = await fetch(`/api/token`, {
         method: params.id ? 'PUT' : 'POST',
@@ -236,215 +225,187 @@ export default function TokenForm({
     }
   }
 
+  const title = tr(tokenId === 'create' ? 'Create API key' : 'Edit API key');
   return (
-    <Card className="mx-auto w-full">
-      <CardHeader>
-        <CardTitle className="text-left text-2xl font-bold">
-          {tr('Token Information')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
-            <div className="grid grid-cols-1 gap-6">
-              <FormField
-                control={form.control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{tr('Name')}</FormLabel>
-                    <FormControl>
-                      <Input placeholder={tr('Enter your name')} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-6">
-              <FormField
-                control={form.control}
-                name="expired_time"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col">
-                    <FormLabel>{tr('Expiration date')}</FormLabel>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <FormControl>
-                          <Button
-                            variant={'outline'}
-                            className={cn(
-                              'w-[240px] pl-3 text-left font-normal',
-                              !field.value && 'text-muted-foreground'
-                            )}
-                          >
-                            {field.value ? (
-                              format(field.value, 'PPP', {
-                                locale: lang === 'zh' ? zhCN : enUS
+    <div className={styles.layout}>
+      <header className="mb-5 flex items-center gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+          <KeyRound size={21} aria-hidden />
+        </span>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      </header>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)}>
+          <div className={styles.fields}>
+            <section className="min-w-0 rounded-xl border bg-card text-card-foreground shadow-sm">
+              <h2 className="flex items-center gap-2 border-b px-4 py-4 text-base font-semibold sm:px-5">
+                <SlidersHorizontal
+                  size={17}
+                  className="text-primary"
+                  aria-hidden
+                />
+                {tr('Key settings')}
+              </h2>
+              <div className="space-y-5 p-4 sm:p-5">
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{tr('Key name')}</FormLabel>
+                      <FormControl>
+                        <Input placeholder={tr('Enter your name')} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="remain_quota"
+                  render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between gap-3">
+                        <FormLabel>{tr('Spending limit')}</FormLabel>
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                          {tr('Unlimited')}
+                          <Switch
+                            checked={Boolean(unlimitedQuota)}
+                            onCheckedChange={(v) =>
+                              form.setValue('unlimited_quota', v, {
+                                shouldDirty: true
                               })
-                            ) : (
-                              <span>
-                                {tr(
-                                  isExpired ? 'Never expires' : 'Pick a date'
-                                )}
-                              </span>
-                            )}
-                            <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                          </Button>
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="relative">
+                        <FormControl>
+                          <Input
+                            ref={field.ref}
+                            name={field.name}
+                            type="number"
+                            step="0.01"
+                            className="pr-14 tabular-nums"
+                            value={displayValue}
+                            onChange={(e) => {
+                              setDisplayValue(e.target.value);
+                              field.onChange(
+                                Math.round(
+                                  (parseFloat(e.target.value) || 0) *
+                                    getQuotaPerUnit()
+                                )
+                              );
+                            }}
+                            onBlur={() => {
+                              field.onBlur();
+                              setDisplayValue(
+                                String(parseFloat(displayValue) || 0)
+                              );
+                            }}
+                            disabled={unlimitedQuota}
+                          />
                         </FormControl>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                          locale={lang === 'zh' ? zhCN : enUS}
-                          mode="single"
-                          selected={field.value}
-                          onSelect={(date) => {
-                            field.onChange(date);
-                            setIsExpired(!date);
-                          }}
-                          disabled={(date) =>
-                            // date > new Date() || date < new Date("1900-01-01")
-                            date < new Date()
-                          }
-                          initialFocus
-                        />
-                      </PopoverContent>
-                    </Popover>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="flex flex-wrap items-end gap-4">
-                <Button
-                  type="button"
-                  onClick={() => {
-                    form.setValue('expired_time', undefined);
-                    setIsExpired(true);
-                  }}
-                >
-                  {tr('Never expires')}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    form.setValue('expired_time', addMonths(new Date(), 1));
-                    setIsExpired(false);
-                  }}
-                >
-                  {tr('Expires in one month')}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    form.setValue('expired_time', addDays(new Date(), 1));
-                    setIsExpired(false);
-                  }}
-                >
-                  {tr('Expires in one day')}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    form.setValue('expired_time', addHours(new Date(), 1));
-                    setIsExpired(false);
-                  }}
-                >
-                  {tr('Expires in one hour')}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    form.setValue('expired_time', addMinutes(new Date(), 1));
-                    setIsExpired(false);
-                  }}
-                >
-                  {tr('Expires in one minute')}
-                </Button>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-6">
-              <FormField
-                // control={form.control}
-                // name="remain_quota"
-                // render={({ field }) => (
-                //   <FormItem>
-                //     <FormLabel>
-                //       Amount{' '}
-                // {renderQuotaWithPrompt(
-                //         form.getValues('remain_quota') || 0
-                //       )}
-                //     </FormLabel>
-                //     <FormControl>
-                //       <Input
-                //         type="number"
-                //         placeholder="please enter Limit"
-                //         {...field}
-                //         onChange={(e) => {
-                //           const value = e.target.value;
-                //           field.onChange(value ? Number(value) : undefined); // Parse to number
-                //         }}
-                //         disabled={form.getValues('unlimited_quota')}
-                //       />
-                control={form.control}
-                name="remain_quota"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{tr('Amount')} (USD)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={displayValue}
-                        onChange={(e) => {
-                          // 只更新显示值，不立即转换
-                          setDisplayValue(e.target.value);
-                        }}
-                        onBlur={(e) => {
-                          // 在失去焦点时才进行最终转换
-                          const dollarAmount = parseFloat(e.target.value) || 0;
-                          const quotaPerUnit = parseFloat(
-                            localStorage.getItem('quota_per_unit') || '500000'
+                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                          USD
+                        </span>
+                      </div>
+                      <FormDescription>
+                        {tr(
+                          'Usage is also limited by the available account balance.'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="expired_time"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{tr('Expiration date')}</FormLabel>
+                      <div
+                        role="group"
+                        aria-label={tr('Expiration date')}
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {[
+                          { label: 'Never expires', from: null },
+                          ...expiryPresets
+                        ].map(({ label, from }) => {
+                          const active = from
+                            ? !!field.value && preset === label
+                            : !field.value;
+                          return (
+                            <button
+                              type="button"
+                              key={label}
+                              aria-pressed={active}
+                              className={cn(
+                                'min-h-9 rounded-md border px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors',
+                                active
+                                  ? 'border-primary/40 bg-primary/10 text-primary'
+                                  : 'border-input hover:bg-muted'
+                              )}
+                              onClick={() => {
+                                field.onChange(
+                                  from ? from(new Date(), 1) : undefined
+                                );
+                                setPreset(label);
+                              }}
+                            >
+                              {tr(label)}
+                            </button>
                           );
-                          const quotaAmount = Math.round(
-                            dollarAmount * quotaPerUnit
-                          );
-                          field.onChange(quotaAmount);
-                          // 同步显示值，确保格式一致
-                          setDisplayValue(dollarAmount.toString());
-                        }}
-                        disabled={form.getValues('unlimited_quota')}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {tr(
-                        'Note that the token quota is only used to limit the maximum usage of the token itself, and the actual usage is limited by the remaining quota of the account.'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="flex flex-wrap items-end gap-4">
-                <Button
-                  type="button"
-                  onClick={() => {
-                    const currentValue = form.getValues('unlimited_quota');
-                    form.setValue('unlimited_quota', !currentValue); // Toggle the value
-                    // 如果切换到有限额度，确保显示值同步
-                    if (currentValue) {
-                      const currentQuota = form.getValues('remain_quota') || 0;
-                      setDisplayValue(renderQuotaNum(currentQuota).toString());
-                    }
-                    // Force re-render to reflect the change
-                    form.trigger('unlimited_quota');
-                  }}
-                >
-                  {form.getValues('unlimited_quota')
-                    ? tr('Cancel Unlimited Quota')
-                    : tr('Set to Unlimited Quota')}
-                </Button>
+                        })}
+                      </div>
+                      <Popover
+                        open={calendarOpen}
+                        onOpenChange={setCalendarOpen}
+                      >
+                        <PopoverTrigger asChild>
+                          <FormControl>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="w-full justify-start gap-2 font-normal"
+                            >
+                              <CalendarDays
+                                size={16}
+                                className="text-muted-foreground"
+                                aria-hidden
+                              />
+                              {field.value
+                                ? format(field.value, 'PPp', {
+                                    locale: lang === 'zh' ? zhCN : enUS
+                                  })
+                                : tr('Choose a custom date')}
+                            </Button>
+                          </FormControl>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            locale={lang === 'zh' ? zhCN : enUS}
+                            mode="single"
+                            defaultMonth={field.value}
+                            selected={field.value}
+                            onSelect={(date) => {
+                              field.onChange(date);
+                              setPreset(null);
+                              setCalendarOpen(false);
+                            }}
+                            disabled={(date) => date < new Date()}
+                            initialFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
               </div>
-            </div>
+            </section>
             {showRouting && (
               <ProviderRoutingField
                 value={routing}
@@ -453,25 +414,33 @@ export default function TokenForm({
                 loadFailed={sourcesFailed}
               />
             )}
-            <div className="flex gap-4">
-              <Button
-                type="button"
-                disabled={form.formState.isSubmitting}
-                onClick={() => (onCancel ? onCancel() : router.push(listHref))}
-              >
-                {tr('Go Back')}
-              </Button>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting
-                  ? tr('Saving…')
-                  : create
-                  ? tr('Create API key')
-                  : tr('Submit')}
-              </Button>
-            </div>
-          </form>
-        </Form>
-      </CardContent>
-    </Card>
+          </div>
+          <footer className="sticky bottom-0 z-10 mt-5 flex items-center justify-end gap-2 border-t bg-background py-3">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={form.formState.isSubmitting}
+              onClick={() => (onCancel ? onCancel() : router.push(listHref))}
+            >
+              {tr('Cancel')}
+            </Button>
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              {form.formState.isSubmitting && (
+                <Loader2
+                  size={15}
+                  className="mr-2 motion-safe:animate-spin"
+                  aria-hidden
+                />
+              )}
+              {form.formState.isSubmitting
+                ? tr('Saving…')
+                : tokenId === 'create'
+                ? tr('Create API key')
+                : tr('Save changes')}
+            </Button>
+          </footer>
+        </form>
+      </Form>
+    </div>
   );
 }
