@@ -25,6 +25,7 @@ export interface TokenProviderRouting {
 
 /** A provider the current account can route to (GET /api/token/sources) */
 export interface TokenSource {
+  channel_discount?: { min: number; max: number };
   provider_group?: string;
   source?: string;
   /** Lowercase provider name, the value stored in the routing */

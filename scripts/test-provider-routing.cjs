@@ -224,3 +224,24 @@ test('a child selection is exclusive, scoped to its parent and survives editing'
   assert.ok(!choices.some(row => row.name === 'state-a'));
   assert.deepEqual(routing.unknownProviders(rows, parent), []);
 });
+
+test('source tree supports parent, partial, exclusions, prices and priority', () => {
+  const rows = [
+    { name: 'state-a', provider_group:'openai', source:'low', display_name:'OpenAI', channel_discount:{min:.53,max:.53} },
+    { name: 'state-b', provider_group:'openai', source:'low', display_name:'OpenAI', channel_discount:{min:.7,max:.7} },
+    { name: 'state-a', provider_group:'openai', source:'standard', display_name:'OpenAI',channel_discount:{min:1,max:1} }
+  ];
+  const [group] = routing.groupSources(rows);
+  const [low, standard] = group.children.map(c=>c.name);
+  assert.deepEqual(group.children[0].channel_discount,{min:.53,max:.7});
+  assert.deepEqual(group.channel_discount,{min:.53,max:1});
+  const whole = routing.editSourceSelection({...empty,order:['first','G:openai','last'],only:true}, 'order',group,[standard],false);
+  assert.deepEqual(whole.order,['first',low,'last']);
+  const parent = routing.editSourceSelection(empty,'order',group,[group.key],true);
+  const excluded = routing.editSourceSelection(parent,'ignore',group,[standard],true);
+  assert.deepEqual(excluded.order,[group.key]);
+  assert.ok(!routing.sourceChecked(excluded,'order',group,standard));
+  assert.ok(routing.sourceChecked(excluded,'order',group,low));
+  assert.deepEqual(routing.editSourceSelection(excluded,'order',group,[standard],true),parent);
+  assert.deepEqual(routing.editSourceSelection(whole,'order',group,[group.key],true).order,['first',group.key,'last']);
+});

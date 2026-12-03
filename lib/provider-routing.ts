@@ -240,3 +240,132 @@ export function unavailableModels(
   });
   return Object.keys(missing).sort();
 }
+
+export interface SourceGroup {
+  key: string;
+  label: string;
+  children: TokenSource[];
+  channel_discount?: TokenSource['channel_discount'];
+}
+
+function mergeDiscount(
+  a: TokenSource['channel_discount'],
+  b: TokenSource['channel_discount']
+) {
+  if (
+    !b ||
+    !Number.isFinite(b.min) ||
+    !Number.isFinite(b.max) ||
+    b.min <= 0 ||
+    b.max < b.min
+  )
+    return a;
+  return a ? { min: Math.min(a.min, b.min), max: Math.max(a.max, b.max) } : b;
+}
+
+export function groupSources(rows: TokenSource[]): SourceGroup[] {
+  const brands = new Map(
+    Object.entries({
+      openai: 'OpenAI',
+      azure: 'Azure',
+      aws: 'AWS',
+      anthropic: 'Anthropic',
+      google: 'Google',
+      xai: 'xAI'
+    })
+  );
+  const groups = new Map<string, SourceGroup>();
+  const children = new Map<string, TokenSource>();
+  for (const row of rows) {
+    const group = row.provider_group;
+    const key = group ? 'G:' + group : row.name;
+    let item = groups.get(key);
+    if (!item) {
+      const label = group
+        ? brands.get(group) || (group === row.name ? row.display_name : group)
+        : row.display_name;
+      item = { key, label, children: [] };
+      groups.set(key, item);
+    }
+    item.channel_discount = mergeDiscount(
+      item.channel_discount,
+      row.channel_discount
+    );
+    if (!group || !row.source) continue;
+    const name = 'S:' + group + '/' + row.source;
+    let child = children.get(name);
+    if (!child) {
+      child = { ...row, name, display_name: row.source };
+      item.children.push(child);
+      children.set(name, child);
+    }
+    child.channel_discount = mergeDiscount(
+      child.channel_discount,
+      row.channel_discount
+    );
+  }
+  return Array.from(groups.values());
+}
+
+/** Replace a whole-group rule in place when the user unchecks one child. */
+function editNames(
+  names: string[],
+  group: SourceGroup,
+  keys: string[],
+  on: boolean
+) {
+  const children = group.children.map((item) => item.name);
+  const whole = keys.includes(group.key);
+  if (!whole && on && names.includes(group.key)) return names;
+  let next = names;
+  if (whole) {
+    if (on && names.includes(group.key)) return names;
+    const first = names.findIndex(
+      (name) => name === group.key || children.includes(name)
+    );
+    next = names.filter(
+      (name) => name !== group.key && !children.includes(name)
+    );
+    if (on) next.splice(first < 0 ? next.length : first, 0, group.key);
+    return next;
+  }
+  if (!on && names.includes(group.key)) {
+    next = names.flatMap((name) => (name === group.key ? children : [name]));
+  }
+  return on
+    ? next.concat(keys.filter((key) => !next.includes(key)))
+    : next.filter((key) => !keys.includes(key));
+}
+
+export function editSourceSelection(
+  value: TokenProviderRouting,
+  mode: 'order' | 'ignore',
+  group: SourceGroup,
+  keys: string[],
+  on: boolean
+): TokenProviderRouting {
+  const other = mode === 'order' ? 'ignore' : 'order';
+  const next = { ...value, [mode]: editNames(value[mode], group, keys, on) };
+  if (on) {
+    // An exclusion overrides a selected parent without removing its future sources.
+    next[other] =
+      mode === 'ignore' && !keys.includes(group.key)
+        ? next[other].filter((key) => !keys.includes(key))
+        : editNames(next[other], group, keys, false);
+  }
+  next.only =
+    next.order.length > 0 &&
+    (value.only || (mode === 'order' && value.order.length === 0));
+  return next;
+}
+
+export function sourceChecked(
+  value: TokenProviderRouting,
+  mode: 'order' | 'ignore',
+  group: SourceGroup,
+  key: string
+) {
+  const matches = (names: string[]) =>
+    names.includes(group.key) || names.includes(key);
+  return matches(value[mode]) && (mode === 'ignore' || !matches(value.ignore));
+}
