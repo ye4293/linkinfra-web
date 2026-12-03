@@ -333,6 +333,46 @@ await section('管理员：用户和等级的表单照常保存', async () => {
   );
   check(scale.description === 'old backend', '等级的保存正常', scale);
 
+  // 注册赠送金额：读写的是一直都有的 QuotaForNewUser 选项，旧后端上同样能用
+  const bonusAmount = `__q.text(document.querySelector('[data-testid=registration-bonus-amount]'))`;
+  const bonusStored = async () =>
+    (await api('GET', '/api/option/', rootToken)).data.find(
+      (option) => option.key === 'QuotaForNewUser'
+    ).value;
+  await admin.wait(`${bonusAmount} === 'Off'`, '注册赠送金额的卡片');
+  await admin.click(
+    `__q.byText('button', 'Change amount')`,
+    '修改注册赠送金额'
+  );
+  await admin.fill(
+    `__q.dialog()?.querySelector('#registration-bonus-amount')`,
+    '0.5'
+  );
+  await admin.click(`__q.byText('button', 'Save', __q.dialog())`);
+  await admin.wait(`${bonusAmount} === '$0.50'`, '卡片显示 $0.50');
+  check(
+    (await bonusStored()) === String(DOLLAR / 2),
+    '旧后端上也能保存注册赠送金额',
+    await bonusStored()
+  );
+  await api('POST', '/api/user/', rootToken, {
+    username: 'oldbonus',
+    password: 'oldbonus-pass-1'
+  });
+  const oldBonus = (await login('oldbonus', 'oldbonus-pass-1')).data;
+  const oldBonusRow = (await api('GET', '/api/user/' + oldBonus?.id, rootToken))
+    .data;
+  check(
+    oldBonusRow?.quota === DOLLAR / 2,
+    '旧后端上之后新建的账号余额是 $0.50',
+    oldBonusRow?.quota
+  );
+  await api('PUT', '/api/option/', rootToken, {
+    key: 'QuotaForNewUser',
+    value: '0'
+  });
+  check((await bonusStored()) === '0', '（收尾）注册赠送额度改回 0');
+
   await admin.goto(WEB + '/dashboard/log');
   await admin.wait(
     `__q.rows().length >= 1 && __q.rows()[0].length > 3`,
