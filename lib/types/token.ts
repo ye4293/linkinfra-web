@@ -25,6 +25,8 @@ export interface TokenProviderRouting {
 
 /** A provider the current account can route to (GET /api/token/sources) */
 export interface TokenSource {
+  provider_group?: string;
+  source?: string;
   /** Lowercase provider name, the value stored in the routing */
   name: string;
   display_name: string;
@@ -53,6 +55,10 @@ export interface Token {
   /** Created time */
   created_time?: number;
   /** Provider routing */
-  provider_routing?: TokenProviderRouting;
+  provider_routing?: {
+    order: (string | { provider_group: string; source?: string })[];
+    only: boolean;
+    ignore: (string | { provider_group: string; source?: string })[];
+  };
   key: string;
 }
