@@ -20,6 +20,8 @@ const {
   billingTagFromKey,
   toBillingTagForm,
   fromBillingTagForm,
+  readLegacyBillingTagForm,
+  writeLegacyBillingTagForm,
   parseRatioInput,
   withRatioInput,
   billingTagRows,
@@ -77,6 +79,26 @@ test('API objects round-trip through the form with ordinary and special tag name
   });
   assert.deepEqual(fromBillingTagForm(toBillingTagForm(saved)), saved);
   assert.deepEqual(fromBillingTagForm(toBillingTagForm(undefined)), {});
+});
+
+test('old user APIs show and update tag discounts while preserving channel-type entries', () => {
+  const stored =
+    '{"48":0.9,"+14":0.8,"TAG: Vertex ":0.7,"tag:vertex":0.6,"tag:retired":0.5}';
+  const form = readLegacyBillingTagForm(stored);
+  assert.deepEqual(form, { 'tag:vertex': 0.6, 'tag:retired': 0.5 });
+  const updated = withRatioInput(form, 'tag:vertex', '0.75');
+  assert.deepEqual(JSON.parse(writeLegacyBillingTagForm(stored, updated)), {
+    48: 0.9,
+    '+14': 0.8,
+    'tag:vertex': 0.75,
+    'tag:retired': 0.5
+  });
+  assert.deepEqual(JSON.parse(writeLegacyBillingTagForm(stored, {})), {
+    48: 0.9,
+    '+14': 0.8
+  });
+  assert.deepEqual(readLegacyBillingTagForm(''), {});
+  assert.equal(writeLegacyBillingTagForm('{"tag:retired":0.5}', {}), '');
 });
 
 test('ratio input writes, clears or rejects one key without touching the others', () => {

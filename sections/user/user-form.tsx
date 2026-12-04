@@ -49,7 +49,9 @@ import {
 import {
   BillingTagDiscounts,
   toBillingTagForm,
-  fromBillingTagForm
+  fromBillingTagForm,
+  readLegacyBillingTagForm,
+  writeLegacyBillingTagForm
 } from '@/lib/billing-tags';
 import BillingTagDiscountsEditor from './billing-tag-discounts-editor';
 
@@ -104,16 +106,16 @@ type FormValues = z.infer<typeof formSchema>;
 
 interface AdminUser extends UserSelf {
   billing_tag_discounts?: BillingTagDiscounts;
+  channel_ratios?: string;
 }
 
-interface ParamsOption extends Omit<Partial<UserSelf>, 'sub_user_seats'> {
+interface ParamsOption extends Omit<Partial<AdminUser>, 'sub_user_seats'> {
   group?: string;
   quota?: number;
   password?: string;
   github_id?: string;
   google_id?: string;
   email?: string;
-  billing_tag_discounts?: BillingTagDiscounts;
   sub_user_seats?: number | string;
   /** 余额相对表单打开时的差额（额度单位）。新后端按它调整余额，旧后端不认识、只看 quota。 */
   quota_delta?: number;
@@ -185,7 +187,10 @@ export default function UserForm() {
             github_id: data.github_id || '',
             google_id: data.google_id || '',
             email: data.email || '',
-            billing_tag_discounts: toBillingTagForm(data.billing_tag_discounts),
+            billing_tag_discounts:
+              data.billing_tag_discounts != null
+                ? toBillingTagForm(data.billing_tag_discounts)
+                : readLegacyBillingTagForm(data.channel_ratios),
             // -1（按等级）和旧版本后端没有这个字段的情况都显示为空
             sub_user_seats:
               typeof data.sub_user_seats === 'number' &&
@@ -249,7 +254,10 @@ export default function UserForm() {
   const ownerId = Number(userData?.parent_id) > 0 ? userData?.parent_id : 0;
   const isMember = !!ownerId;
   const discountsEditable =
-    !isCreate && !isMember && userData?.billing_tag_discounts != null;
+    !isCreate &&
+    !isMember &&
+    (userData?.billing_tag_discounts != null ||
+      typeof userData?.channel_ratios === 'string');
   // 席位只对主账号有意义；旧版本的后端不返回这个字段，这时不显示输入框
   // 后端认不认识 quota_delta（按差额改余额），用它返回 sub_user_seats 来识别：两者是同一个版本加的。
   const backendAdjustsByDelta = typeof userData?.sub_user_seats === 'number';
@@ -287,14 +295,21 @@ export default function UserForm() {
     const { billing_tag_discounts: discounts, ...profileValues } = values;
     const params: ParamsOption = { ...userData, ...profileValues };
     if (!params.password) delete params.password;
+    delete params.billing_tag_discounts;
+    delete params.channel_ratios;
     if (
       discountsEditable &&
       discounts &&
       form.getFieldState('billing_tag_discounts').isDirty
     ) {
-      params.billing_tag_discounts = fromBillingTagForm(discounts);
-    } else {
-      delete params.billing_tag_discounts;
+      if (userData?.billing_tag_discounts != null) {
+        params.billing_tag_discounts = fromBillingTagForm(discounts);
+      } else if (typeof userData?.channel_ratios === 'string') {
+        params.channel_ratios = writeLegacyBillingTagForm(
+          userData.channel_ratios,
+          discounts
+        );
+      }
     }
     if (seatsEditable) {
       params.sub_user_seats =

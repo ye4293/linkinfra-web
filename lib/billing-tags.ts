@@ -92,6 +92,51 @@ export function fromBillingTagForm(
   );
 }
 
+// 旧管理接口把标签和渠道类型折扣放在同一个 JSON 字符串里。
+function legacyDiscountEntries(raw: string | undefined): [string, number][] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return [];
+    return Object.entries(parsed).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1])
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function readLegacyBillingTagForm(
+  raw: string | undefined
+): BillingTagDiscounts {
+  const entries = Object.fromEntries(legacyDiscountEntries(raw));
+  const discounts: BillingTagDiscounts = {};
+  for (const key of Object.keys(entries).sort()) {
+    const tag = billingTagFromKey(key);
+    const discount = entries[key];
+    if (!tag || discount <= 0) continue;
+    const canonical = billingTagKey(tag);
+    if (key === canonical || discounts[canonical] === undefined) {
+      discounts[canonical] = discount;
+    }
+  }
+  return discounts;
+}
+
+export function writeLegacyBillingTagForm(
+  previous: string,
+  discounts: BillingTagDiscounts
+): string {
+  // 旧后端仍按渠道类型计费。更新标签时，把旧类型项原样带回。
+  const channelTypes = legacyDiscountEntries(previous).filter(([key]) =>
+    /^\+?0*[1-9]\d*$/.test(key)
+  );
+  const stored = { ...Object.fromEntries(channelTypes), ...discounts };
+  return Object.keys(stored).length > 0 ? JSON.stringify(stored) : '';
+}
+
 // 折扣输入框认的写法：普通的十进制数（"0.85"、".85"、"1."）。Number() 还接受 0x10、1e3 这类写法，
 // 输错时会变成意料之外的折扣，所以先按这个格式检查。
 const RATIO_INPUT_PATTERN = /^(?:\d+\.?\d*|\.\d+)$/;

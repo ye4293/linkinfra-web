@@ -284,7 +284,7 @@ const en: Locale = {
   billingTagDiscounts: {
     tagTitle: 'Billing-Tag Discount',
     tagDescription:
-      'Applies to channels with the matching billing tag. Leave blank to use a multiplier of 1.0.',
+      'Applies to channels with the matching billing tag. Leave blank to use the default rate.',
     tagEmpty:
       'No billing tags yet. Set a billing tag on a channel to configure its discount here.',
     tagLoadFailed:

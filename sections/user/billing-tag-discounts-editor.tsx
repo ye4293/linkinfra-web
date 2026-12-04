@@ -229,7 +229,7 @@ export default function BillingTagDiscountsEditor({
           label={row.tag}
           mono
           hint={`${channelCountText(row.channelCount)} · ${
-            customized ? 'Custom discount' : 'Default multiplier (1.0)'
+            customized ? 'Custom discount' : 'Default rate'
           }`}
           hintClassName={
             customized ? 'font-medium text-primary' : 'text-muted-foreground'

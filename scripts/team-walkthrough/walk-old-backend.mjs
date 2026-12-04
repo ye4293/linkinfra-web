@@ -218,9 +218,9 @@ await section('管理员：用户和等级的表单照常保存', async () => {
     '没有席位输入框'
   );
   check(
-    !(await body(admin)).includes('Billing Tag discounts') &&
+    (await body(admin)).includes('Billing Tag discounts') &&
       !(await body(admin)).includes('Team member of'),
-    '旧后端不显示标签折扣页签或成员说明'
+    '旧后端照常显示标签折扣页签'
   );
   await admin.fill(
     `document.querySelector('input[name=display_name]')`,
