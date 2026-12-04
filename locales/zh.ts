@@ -178,7 +178,7 @@ const zh = {
     discountBreakdown: 'Discount split',
     tierRatio: 'Tier discount',
     channelDiscount: 'Channel discount',
-    userChannelDiscount: 'User channel discount',
+    billingTagDiscount: 'Billing tag discount',
     billingTag: 'Billing tag',
     keyIndex: 'Key index'
   },
@@ -273,16 +273,10 @@ const zh = {
     billingTagHint:
       "Groups channels for per-user discounts and usage stats. It does not affect routing or retries. Letters, digits, '.', '_' and '-' only."
   },
-  // user discount editor: by billing tag and by channel type
-  channelRatios: {
-    title: 'Channel type discounts',
-    descriptionPrefix:
-      'Multiplied with channel and tier discounts after being set. Example: set to 0.8, final charge is',
-    formulaCode: 'model list price × channel discount × tier discount × 0.8',
-    descriptionSuffix: 'Leave blank to default to 1.0.',
+  billingTagDiscounts: {
     tagTitle: 'Billing tag discounts',
     tagDescription:
-      'Applies to channels that carry the tag and replaces the channel type discount for them. The two are never multiplied. Leave blank to use the channel type discount.',
+      'Applies to channels with the matching billing tag. Leave blank to use a multiplier of 1.0.',
     tagEmpty:
       'No billing tags yet. Set a billing tag on a channel to configure its discount here.',
     tagLoadFailed:

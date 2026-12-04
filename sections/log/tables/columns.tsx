@@ -66,8 +66,8 @@ export interface BillingDetails {
   // 折扣分量（从 v2 起新增）
   tier_ratio?: number; // 纯等级折扣
   channel_discount?: number; // 渠道折扣
-  user_channel_ratio?: number; // 用户针对渠道的额外折扣（计费标签折扣优先，其次渠道类型折扣）
-  billing_tag?: string; // user_channel_ratio 来自计费标签时为该标签（仅管理员可见）
+  billing_tag_discount?: number; // 命中的计费标签折扣倍率
+  billing_tag?: string; // 命中的计费标签（仅管理员可见）
   // 多 Key 渠道
   is_multi_key?: boolean;
   key_index?: number;
@@ -132,6 +132,14 @@ export const parseBillingDetails = (row: LogStat): BillingDetails | null => {
   if (parsed) {
     const details = parsed.billing_details || parsed.billingDetails;
     if (details && typeof details === 'object' && 'billing_type' in details) {
+      // 旧账单只有命中标签的折扣才属于标签折扣。
+      if (
+        details.billing_tag &&
+        details.billing_tag_discount === undefined &&
+        typeof details.user_channel_ratio === 'number'
+      ) {
+        return { ...details, billing_tag_discount: details.user_channel_ratio };
+      }
       return details as BillingDetails;
     }
   }

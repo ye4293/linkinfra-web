@@ -181,7 +181,7 @@ const en: Locale = {
     discountBreakdown: 'Discount Breakdown',
     tierRatio: 'Tier Discount',
     channelDiscount: 'Channel Discount',
-    userChannelDiscount: 'User Channel Discount',
+    billingTagDiscount: 'Billing Tag Discount',
     billingTag: 'Billing Tag',
     keyIndex: 'Key Index'
   },
@@ -281,16 +281,10 @@ const en: Locale = {
     billingTagHint:
       "Groups channels for per-user discounts and usage stats. It does not affect routing or retries. Letters, digits, '.', '_' and '-' only."
   },
-  // User discount editor: by billing tag and by channel type
-  channelRatios: {
-    title: 'Channel-Type Discount',
-    descriptionPrefix:
-      'Multiplied with the channel discount and tier discount. Example: 0.8 will charge',
-    formulaCode: 'model price × channel discount × tier discount × 0.8',
-    descriptionSuffix: '. Leave blank for 1.0.',
+  billingTagDiscounts: {
     tagTitle: 'Billing-Tag Discount',
     tagDescription:
-      'Applies to channels that carry the tag and replaces the channel-type discount for them. The two are never multiplied. Leave blank to use the channel-type discount.',
+      'Applies to channels with the matching billing tag. Leave blank to use a multiplier of 1.0.',
     tagEmpty:
       'No billing tags yet. Set a billing tag on a channel to configure its discount here.',
     tagLoadFailed:

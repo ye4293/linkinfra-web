@@ -1472,7 +1472,7 @@ await section('管理员：用户表单里的团队席位', async () => {
     ),
     '分组下拉框不可用'
   );
-  check(!text.includes('Additional discount'), '没有折扣页签');
+  check(!text.includes('Billing Tag discounts'), '没有折扣页签');
   await admin.screenshot(SHOTS + '/16-admin-member-form.png');
   await admin.fill(
     `document.querySelector('input[name=display_name]')`,
@@ -1490,13 +1490,14 @@ await section('管理员：用户表单里的团队席位', async () => {
       aliceAfter.group === aliceBefore.group &&
       aliceAfter.sub_user_seats === aliceBefore.sub_user_seats &&
       aliceAfter.quota === aliceBefore.quota &&
-      aliceAfter.channel_ratios === aliceBefore.channel_ratios,
+      JSON.stringify(aliceAfter.billing_tag_discounts) ===
+        JSON.stringify(aliceBefore.billing_tag_discounts),
     '归属、分组、席位、余额、折扣都没有变',
     { before: aliceBefore, after: aliceAfter }
   );
   // 成员自己行上留着折扣（只可能来自回滚到旧版本的那段时间，这里直接写进临时库来模拟），
   // 写法和前端序列化出来的不一样。管理员改别的字段时照样能保存，这一列原样不动。
-  const leftover = '{"48": 0.5,  "1": 0.9}';
+  const leftover = '{"tag:vertex": 0.5,  "1": 0.9}';
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(path.join(current.run_dir, 'one-api.db'));
   db.exec('PRAGMA busy_timeout = 5000');
@@ -1506,7 +1507,7 @@ await section('管理员：用户表单里的团队席位', async () => {
   );
   db.close();
   check(
-    (await adminUser(aliceId)).channel_ratios === leftover,
+    (await adminUser(aliceId)).billing_tag_discounts.vertex === 0.5,
     '（准备）成员行上有一份写法不规范的折扣'
   );
   await admin.goto(`${WEB}/dashboard/user/${aliceId}`);
@@ -1521,11 +1522,14 @@ await section('管理员：用户表单里的团队席位', async () => {
     '行上留着折扣的成员也能保存'
   );
   const withLeftover = await adminUser(aliceId);
+  const readback = new DatabaseSync(path.join(current.run_dir, 'one-api.db'));
+  const storedDiscounts = readback.prepare('SELECT channel_ratios FROM users WHERE id = ?').get(aliceId).channel_ratios;
+  readback.close();
   check(
     withLeftover.display_name === 'Alice B' &&
-      withLeftover.channel_ratios === leftover,
+      storedDiscounts === leftover,
     '显示名已改，折扣一个字符都没有动',
-    withLeftover.channel_ratios
+    storedDiscounts
   );
 
   // 新建用户的表单没有席位

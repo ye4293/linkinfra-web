@@ -1,8 +1,4 @@
-// 用户渠道折扣（users.channel_ratios）的读写。
-// key 为纯数字时是渠道类型，`tag:<标签>` 是渠道的计费标签；渠道有标签且用户配置了
-// 该标签时用标签折扣，否则用渠道类型折扣（取值在后端 model/channel_billing_tag.go）。
-
-export type ChannelRatios = Record<string, number>;
+export type BillingTagDiscounts = Record<string, number>;
 
 /** GET /api/channel/billing_tags 返回的一项。 */
 export interface BillingTagUsage {
@@ -26,10 +22,6 @@ export const BILLING_TAG_KEY_PREFIX = 'tag:';
 export const BILLING_TAG_MAX_LENGTH = 64;
 /** 渠道表单校验用：允许大小写字母，保存时统一转为小写。 */
 export const BILLING_TAG_INPUT_PATTERN = /^[A-Za-z0-9._-]*$/;
-
-const CHANNEL_TYPE_KEY_PATTERN = /^\d+$/;
-// 后端用 strconv.Atoi 识别渠道类型 key，带正负号的整数也会被接受
-const BACKEND_INTEGER_KEY_PATTERN = /^[+-]?\d+$/;
 
 // 后端 strings.TrimSpace 去掉的空白字符，按码点列出（另有 0x2000 到 0x200A 一段）。
 // 与 JS 的 trim 差两个字符：0x85 在后端算空白，0xFEFF 不算。这里照后端的来，
@@ -77,61 +69,27 @@ export function billingTagFromKey(key: string): string {
   return normalizeBillingTag(trimmed.slice(BILLING_TAG_KEY_PREFIX.length));
 }
 
-export function isChannelTypeKey(key: string): boolean {
-  return CHANNEL_TYPE_KEY_PATTERN.test(key);
+// 表单键带前缀，避免 React Hook Form 将标签 target 当成事件，或将 __proto__ 当成原型键。
+export function toBillingTagForm(
+  discounts: BillingTagDiscounts = {}
+): BillingTagDiscounts {
+  return Object.fromEntries(
+    Object.entries(discounts).map(([tag, discount]) => [
+      billingTagKey(tag),
+      discount
+    ])
+  );
 }
 
-/**
- * 解析后端的 channel_ratios 字符串，只保留计费认得的项：正数，key 是渠道类型或合法的计费标签
- * （标签 key 统一成规范写法）。其余的 key 对计费没有作用，不带回表单：名字不合法的 tag: 项
- * 会让后端拒绝保存，名为 target 的 key 会被表单库当成事件对象、把整份折扣变成 undefined。
- */
-export function parseChannelRatios(raw: unknown): ChannelRatios {
-  if (!raw || typeof raw !== 'string') return {};
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return {};
-  }
-  if (!parsed || typeof parsed !== 'object') return {};
-  const entries = parsed as Record<string, unknown>;
-  const out: ChannelRatios = {};
-  // 按 key 排序后处理，与后端一致：同一标签有多种写法时以规范写法为准，否则取排在最前的。
-  for (const key of Object.keys(entries).sort()) {
-    const num = Number(entries[key]);
-    if (!Number.isFinite(num) || num <= 0) continue;
-    const tag = billingTagFromKey(key);
-    if (tag) {
-      const canonical = billingTagKey(tag);
-      if (out[canonical] === undefined || key === canonical) {
-        out[canonical] = num;
-      }
-      continue;
-    }
-    // 渠道类型：后端按整数识别（"048"、"+48" 都是 48），同一类型有多种写法时排在后面的生效；
-    // 不大于 0 的类型不会被用到
-    if (BACKEND_INTEGER_KEY_PATTERN.test(key)) {
-      const channelType = parseInt(key, 10);
-      if (Number.isSafeInteger(channelType) && channelType > 0) {
-        out[String(channelType)] = num;
-      }
-    }
-  }
-  return out;
-}
-
-/** 序列化为后端的 channel_ratios 字符串，没有任何折扣时返回空串。 */
-export function serializeChannelRatios(map: ChannelRatios | undefined): string {
-  if (!map) return '';
-  const cleaned: ChannelRatios = {};
-  for (const [key, value] of Object.entries(map)) {
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-      cleaned[key] = value;
-    }
-  }
-  if (Object.keys(cleaned).length === 0) return '';
-  return JSON.stringify(cleaned);
+export function fromBillingTagForm(
+  discounts: BillingTagDiscounts
+): BillingTagDiscounts {
+  return Object.fromEntries(
+    Object.entries(discounts).map(([key, discount]) => [
+      billingTagFromKey(key),
+      discount
+    ])
+  );
 }
 
 // 折扣输入框认的写法：普通的十进制数（"0.85"、".85"、"1."）。Number() 还接受 0x10、1e3 这类写法，
@@ -175,13 +133,13 @@ export function parseRatioInput(raw: string): number | undefined | null {
  * 其他输入无效，返回 null，调用方保持原值。
  */
 export function withRatioInput(
-  ratios: ChannelRatios,
+  ratios: BillingTagDiscounts,
   key: string,
   raw: string
-): ChannelRatios | null {
+): BillingTagDiscounts | null {
   const parsed = parseRatioInput(raw);
   if (parsed === null) return null;
-  const next: ChannelRatios = { ...ratios };
+  const next: BillingTagDiscounts = { ...ratios };
   if (parsed === undefined) {
     delete next[key];
   } else {
@@ -191,39 +149,11 @@ export function withRatioInput(
 }
 
 /**
- * 输入框里的回车是否按普通回车处理（批量设置框里是 Apply，搜索框里只筛选）。
- * 输入法确认候选、上屏用的回车不算：Chrome、Firefox 里它的 isComposing 为 true；
- * Safari 里它到达时组合输入已经结束，isComposing 为 false，只能靠 keyCode 229 识别。
- */
-export function isPlainEnterKey(event: {
-  key: string;
-  isComposing: boolean;
-  keyCode: number;
-}): boolean {
-  return event.key === 'Enter' && !event.isComposing && event.keyCode !== 229;
-}
-
-export function hasChannelTypeRatios(ratios: ChannelRatios): boolean {
-  return Object.keys(ratios).some(
-    (key) => isChannelTypeKey(key) && ratios[key] !== undefined
-  );
-}
-
-/** 清空渠道类型折扣，计费标签折扣和其他 key 原样保留。 */
-export function withoutChannelTypeRatios(ratios: ChannelRatios): ChannelRatios {
-  const next: ChannelRatios = {};
-  for (const [key, value] of Object.entries(ratios)) {
-    if (!isChannelTypeKey(key)) next[key] = value;
-  }
-  return next;
-}
-
-/**
  * 标签区要显示的行：渠道上现有的标签在前，其后是用户配置过但不在其中的标签。
  * channelTags 为 null 表示标签列表加载失败。
  */
 export function billingTagRows(
-  ratios: ChannelRatios,
+  ratios: BillingTagDiscounts,
   channelTags: BillingTagUsage[] | null
 ): BillingTagRow[] {
   const rows: BillingTagRow[] = [];

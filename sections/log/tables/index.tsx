@@ -496,15 +496,21 @@ const ExpandedRowContent = ({ row }: { row: Row<LogStat> }) => {
             </div>
           </div>
 
-          {/* 折扣分量拆分（等级/渠道/用户渠道） */}
+          {/* 折扣分量拆分（等级/渠道/计费标签） */}
           {(billingDetails.tier_ratio !== undefined ||
             billingDetails.channel_discount !== undefined ||
-            billingDetails.user_channel_ratio !== undefined) && (
+            billingDetails.billing_tag_discount !== undefined) && (
             <div className="space-y-1">
               <span className="text-xs font-medium text-muted-foreground">
                 {ld.discountBreakdown}
               </span>
-              <div className="grid grid-cols-3 gap-2 rounded bg-muted/50 p-2 text-xs">
+              <div
+                className={
+                  billingDetails.billing_tag_discount === undefined
+                    ? 'grid grid-cols-2 gap-2 rounded bg-muted/50 p-2 text-xs'
+                    : 'grid grid-cols-3 gap-2 rounded bg-muted/50 p-2 text-xs'
+                }
+              >
                 <div>
                   <p className="text-muted-foreground">{ld.tierRatio}</p>
                   <p className="font-mono font-medium">
@@ -517,26 +523,28 @@ const ExpandedRowContent = ({ row }: { row: Row<LogStat> }) => {
                     {(billingDetails.channel_discount ?? 1).toFixed(4)}
                   </p>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-muted-foreground">
-                    {ld.userChannelDiscount}
-                  </p>
-                  <p className="font-mono font-medium">
-                    {(billingDetails.user_channel_ratio ?? 1).toFixed(4)}
-                  </p>
-                  {/* 用户渠道折扣来自计费标签时显示命中的标签（仅管理员日志带此字段） */}
-                  {billingDetails.billing_tag && (
-                    <p
-                      className="truncate text-muted-foreground"
-                      title={billingDetails.billing_tag}
-                    >
-                      {ld.billingTag}:{' '}
-                      <span className="font-mono">
-                        {billingDetails.billing_tag}
-                      </span>
+                {billingDetails.billing_tag_discount !== undefined && (
+                  <div className="min-w-0">
+                    <p className="text-muted-foreground">
+                      {ld.billingTagDiscount}
                     </p>
-                  )}
-                </div>
+                    <p className="font-mono font-medium">
+                      {billingDetails.billing_tag_discount.toFixed(4)}
+                    </p>
+                    {/* 显示命中的计费标签（仅管理员日志带此字段） */}
+                    {billingDetails.billing_tag && (
+                      <p
+                        className="truncate text-muted-foreground"
+                        title={billingDetails.billing_tag}
+                      >
+                        {ld.billingTag}:{' '}
+                        <span className="font-mono">
+                          {billingDetails.billing_tag}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

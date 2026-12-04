@@ -15,7 +15,7 @@
     "test:docs": "node --test scripts/test-api-docs.cjs",
     "test:playground": "node --test scripts/test-playground.cjs",
     "test:provider-routing": "node --test scripts/test-provider-routing.cjs",
-    "test:channel-ratios": "node --test scripts/test-channel-ratios.cjs",
+    "test:billing-tags": "node --test scripts/test-billing-tags.cjs",
     "test:oauth-login": "node --test scripts/test-oauth-login.cjs",
     "test:log-tokens": "node --test scripts/test-log-tokens.cjs",
     "test:team": "node --test scripts/test-team.cjs scripts/test-account-profile.cjs",

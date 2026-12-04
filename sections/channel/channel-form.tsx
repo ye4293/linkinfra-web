@@ -33,7 +33,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import {
   BILLING_TAG_INPUT_PATTERN,
   BILLING_TAG_MAX_LENGTH
-} from '@/lib/channel-ratios';
+} from '@/lib/billing-tags';
 import request from '@/app/lib/clientFetch';
 import JSONEditor from '@/components/json-editor';
 import { ModelSelectModal } from './model-select-modal';

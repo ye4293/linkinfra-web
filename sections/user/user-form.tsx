@@ -47,10 +47,11 @@ import {
   Users
 } from 'lucide-react';
 import {
-  parseChannelRatios,
-  serializeChannelRatios
-} from '@/lib/channel-ratios';
-import ChannelRatiosEditor from './channel-ratios-editor';
+  BillingTagDiscounts,
+  toBillingTagForm,
+  fromBillingTagForm
+} from '@/lib/billing-tags';
+import BillingTagDiscountsEditor from './billing-tag-discounts-editor';
 
 function getQuotaPerUnit(): number {
   if (typeof window === 'undefined') return 500000;
@@ -89,7 +90,7 @@ const formSchema = z.object({
   github_id: z.string().optional(),
   google_id: z.string().optional(),
   email: z.string().optional(),
-  channel_ratios: z.record(z.string(), z.number()).optional(),
+  billing_tag_discounts: z.record(z.string(), z.number()).optional(),
   // 团队成员席位。输入框里是文本：留空表示按等级取，否则是 0 到 500 的整数。
   sub_user_seats: z
     .string()
@@ -101,6 +102,10 @@ const formSchema = z.object({
 
 type FormValues = z.infer<typeof formSchema>;
 
+interface AdminUser extends UserSelf {
+  billing_tag_discounts?: BillingTagDiscounts;
+}
+
 interface ParamsOption extends Omit<Partial<UserSelf>, 'sub_user_seats'> {
   group?: string;
   quota?: number;
@@ -108,7 +113,7 @@ interface ParamsOption extends Omit<Partial<UserSelf>, 'sub_user_seats'> {
   github_id?: string;
   google_id?: string;
   email?: string;
-  channel_ratios?: string;
+  billing_tag_discounts?: BillingTagDiscounts;
   sub_user_seats?: number | string;
   /** 余额相对表单打开时的差额（额度单位）。新后端按它调整余额，旧后端不认识、只看 quota。 */
   quota_delta?: number;
@@ -120,7 +125,7 @@ export default function UserForm() {
   const isCreate = !userId || userId === 'create';
 
   const [isLoading, setIsLoading] = useState(true);
-  const [userData, setUserData] = useState<UserSelf | null>(null);
+  const [userData, setUserData] = useState<AdminUser | null>(null);
   const [groupOptions, setGroupOptions] = useState<string[]>([]);
 
   const [dollarDisplay, setDollarDisplay] = useState('0');
@@ -149,7 +154,7 @@ export default function UserForm() {
       github_id: '',
       google_id: '',
       email: '',
-      channel_ratios: {},
+      billing_tag_discounts: {},
       sub_user_seats: ''
     }
   });
@@ -180,7 +185,7 @@ export default function UserForm() {
             github_id: data.github_id || '',
             google_id: data.google_id || '',
             email: data.email || '',
-            channel_ratios: parseChannelRatios(data.channel_ratios),
+            billing_tag_discounts: toBillingTagForm(data.billing_tag_discounts),
             // -1（按等级）和旧版本后端没有这个字段的情况都显示为空
             sub_user_seats:
               typeof data.sub_user_seats === 'number' &&
@@ -243,6 +248,8 @@ export default function UserForm() {
   // 团队成员（后端叫子用户）：等级和渠道折扣跟随主账号，自己不能有席位。
   const ownerId = Number(userData?.parent_id) > 0 ? userData?.parent_id : 0;
   const isMember = !!ownerId;
+  const discountsEditable =
+    !isCreate && !isMember && userData?.billing_tag_discounts != null;
   // 席位只对主账号有意义；旧版本的后端不返回这个字段，这时不显示输入框
   // 后端认不认识 quota_delta（按差额改余额），用它返回 sub_user_seats 来识别：两者是同一个版本加的。
   const backendAdjustsByDelta = typeof userData?.sub_user_seats === 'number';
@@ -277,19 +284,17 @@ export default function UserForm() {
 
   async function onSubmit(values: FormValues) {
     if (savingRef.current) return;
-    const params: ParamsOption = {
-      ...userData,
-      ...values,
-      channel_ratios: serializeChannelRatios(values.channel_ratios)
-    };
+    const { billing_tag_discounts: discounts, ...profileValues } = values;
+    const params: ParamsOption = { ...userData, ...profileValues };
     if (!params.password) delete params.password;
-    if (isMember) {
-      // 成员账号按主账号的折扣计费，这里没有折扣页签。自己行上如果留着折扣
-      // （只可能来自回滚到旧版本的那段时间），原样带回：后端按字符串比较是否改动，
-      // 解析后重新序列化的结果（key 的顺序、空白）会被当成一次修改而拒绝整个保存。
-      if (typeof userData?.channel_ratios === 'string')
-        params.channel_ratios = userData.channel_ratios;
-      else delete params.channel_ratios;
+    if (
+      discountsEditable &&
+      discounts &&
+      form.getFieldState('billing_tag_discounts').isDirty
+    ) {
+      params.billing_tag_discounts = fromBillingTagForm(discounts);
+    } else {
+      delete params.billing_tag_discounts;
     }
     if (seatsEditable) {
       params.sub_user_seats =
@@ -307,7 +312,6 @@ export default function UserForm() {
       delete params.github_id;
       delete params.google_id;
       delete params.email;
-      delete params.channel_ratios;
       delete params.sub_user_seats;
     }
     // 余额：没有改就不提交（原来是每次都把读到的余额带回去，会盖掉这期间的变化）。
@@ -440,15 +444,15 @@ export default function UserForm() {
             >
               <TabsList
                 className={
-                  isCreate || isMember
+                  !discountsEditable
                     ? 'm-4 grid h-11 grid-cols-1 sm:mx-6 lg:mx-8'
                     : 'm-4 grid h-11 grid-cols-2 sm:mx-6 lg:mx-8 lg:max-w-lg'
                 }
               >
                 <TabsTrigger value="basic">Basic info</TabsTrigger>
-                {!isCreate && !isMember && (
+                {discountsEditable && (
                   <TabsTrigger value="discount">
-                    Additional discount
+                    Billing Tag discounts
                   </TabsTrigger>
                 )}
               </TabsList>
@@ -791,7 +795,7 @@ export default function UserForm() {
                 )}
               </TabsContent>
 
-              {!isCreate && !isMember && (
+              {discountsEditable && (
                 // 成员账号按主账号的折扣计费，自己行上的折扣不起作用，不显示这个页签。
                 // 折扣页签一直挂载，没选中时只是隐藏。切走就卸载的话，输入框里还没改对的内容
                 // 和它对保存的拦截会一起消失，Save 会按旧值提交且没有任何提示。
@@ -800,7 +804,7 @@ export default function UserForm() {
                   forceMount
                   className="m-0 px-4 pb-7 pt-2 data-[state=inactive]:hidden sm:px-6 lg:px-8"
                 >
-                  <ChannelRatiosEditor
+                  <BillingTagDiscountsEditor
                     control={form.control}
                     // 保存被这里的无效输入拦住时切到这个页签，让用户看到是哪一行
                     onInvalidInput={() => setActiveTab('discount')}

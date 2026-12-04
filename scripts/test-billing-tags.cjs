@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const compiled = ts.transpileModule(
-  fs.readFileSync(path.join(__dirname, '../lib/channel-ratios.ts'), 'utf8'),
+  fs.readFileSync(path.join(__dirname, '../lib/billing-tags.ts'), 'utf8'),
   {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -18,15 +18,12 @@ const {
   normalizeBillingTag,
   billingTagKey,
   billingTagFromKey,
-  parseChannelRatios,
-  serializeChannelRatios,
+  toBillingTagForm,
+  fromBillingTagForm,
   parseRatioInput,
   withRatioInput,
-  hasChannelTypeRatios,
-  withoutChannelTypeRatios,
   billingTagRows,
-  BILLING_TAG_INPUT_PATTERN,
-  isPlainEnterKey
+  BILLING_TAG_INPUT_PATTERN
 } = ratios;
 
 test('billing tags normalize the same way as the backend', () => {
@@ -68,67 +65,37 @@ test('billing tags normalize the same way as the backend', () => {
   assert.ok(!BILLING_TAG_INPUT_PATTERN.test('tag:vertex'));
 });
 
-test('channel_ratios keeps channel types and canonicalizes billing tag keys', () => {
-  assert.deepEqual(
-    parseChannelRatios(
-      '{"48":0.9,"14":0,"tag:vertex-gemini":0.7,"tag:Vertex-Claude":0.85,"tag:zero":0}'
-    ),
-    { 48: 0.9, 'tag:vertex-gemini': 0.7, 'tag:vertex-claude': 0.85 }
+test('API objects round-trip through the form with ordinary and special tag names', () => {
+  const saved = JSON.parse(
+    '{"target":0.8,"__proto__":0.6,"constructor":0.9,"vertex.gemini":0.7}'
   );
-  // 同一标签有多种写法：以规范写法为准；没有规范写法时取排在最前的（与后端一致）
-  assert.deepEqual(
-    parseChannelRatios(
-      '{"tag:Vertex":0.5,"tag:vertex":0.8,"TAG: vertex ":0.6}'
-    ),
-    { 'tag:vertex': 0.8 }
-  );
-  assert.deepEqual(
-    parseChannelRatios('{"tag:Vertex":0.5,"TAG: vertex ":0.6}'),
-    { 'tag:vertex': 0.6 }
-  );
-  for (const raw of ['', undefined, null, 'not json', '[]', '"text"', 48]) {
-    assert.deepEqual(parseChannelRatios(raw), {}, JSON.stringify(raw));
-  }
-
-  const parsed = parseChannelRatios('{"48":0.9,"tag:vertex.gemini":0.7}');
-  assert.deepEqual(parseChannelRatios(serializeChannelRatios(parsed)), parsed);
-  assert.equal(serializeChannelRatios({}), '');
-  assert.equal(serializeChannelRatios(undefined), '');
-  assert.equal(serializeChannelRatios({ 48: undefined, 14: 0 }), '');
-});
-
-test('channel_ratios drops keys billing ignores and reads channel types as integers', () => {
-  // 计费不认的 key 不带回表单：名字不合法的 tag: 项会让后端拒绝保存，
-  // 名为 target 的 key 会被表单库当成事件对象
-  assert.deepEqual(
-    parseChannelRatios(
-      '{"48":0.9,"abc":0.5,"target":0.3,"tag:bad tag":0.5,"tag:":0.5,"-1":0.5,"0":0.5,"__proto__":0.5}'
-    ),
-    { 48: 0.9 }
-  );
-  // 后端按整数识别渠道类型；同一类型有多种写法时排在后面的生效
-  assert.deepEqual(parseChannelRatios('{"048":0.5}'), { 48: 0.5 });
-  assert.deepEqual(parseChannelRatios('{"048":0.5,"48":0.9,"+48":0.7}'), {
-    48: 0.9
+  assert.deepEqual(toBillingTagForm(saved), {
+    'tag:target': 0.8,
+    'tag:__proto__': 0.6,
+    'tag:constructor': 0.9,
+    'tag:vertex.gemini': 0.7
   });
-  assert.deepEqual(parseChannelRatios('{" 48":0.5,"4 8":0.5,"4.8":0.5}'), {});
+  assert.deepEqual(fromBillingTagForm(toBillingTagForm(saved)), saved);
+  assert.deepEqual(fromBillingTagForm(toBillingTagForm(undefined)), {});
 });
 
 test('ratio input writes, clears or rejects one key without touching the others', () => {
-  const base = { 48: 0.9, 'tag:vertex-claude': 0.85 };
+  const base = { 'tag:existing': 0.9, 'tag:vertex-claude': 0.85 };
   assert.deepEqual(withRatioInput(base, 'tag:vertex-gemini', ' 0.7 '), {
-    48: 0.9,
+    'tag:existing': 0.9,
     'tag:vertex-claude': 0.85,
     'tag:vertex-gemini': 0.7
   });
-  assert.deepEqual(withRatioInput(base, 'tag:vertex-claude', ''), { 48: 0.9 });
-  assert.deepEqual(withRatioInput(base, '48', ''), {
+  assert.deepEqual(withRatioInput(base, 'tag:vertex-claude', ''), {
+    'tag:existing': 0.9
+  });
+  assert.deepEqual(withRatioInput(base, 'tag:existing', ''), {
     'tag:vertex-claude': 0.85
   });
   for (const invalid of ['0', '-1', 'abc', 'Infinity']) {
-    assert.equal(withRatioInput(base, '48', invalid), null, invalid);
+    assert.equal(withRatioInput(base, 'tag:existing', invalid), null, invalid);
   }
-  assert.deepEqual(base, { 48: 0.9, 'tag:vertex-claude': 0.85 });
+  assert.deepEqual(base, { 'tag:existing': 0.9, 'tag:vertex-claude': 0.85 });
 
   // 输入框文本的三种结果：留空是不设置，正数是折扣（位数不限），其余无效
   assert.equal(parseRatioInput(''), undefined);
@@ -169,26 +136,17 @@ test('ratio input writes, clears or rejects one key without touching the others'
   assert.equal(parseRatioInput(fullWidth('0.85')), 0.85);
   assert.equal(parseRatioInput('0' + String.fromCharCode(0x3002) + '85'), 0.85);
   assert.equal(parseRatioInput(fullWidth('0')), null);
-  assert.deepEqual(withRatioInput({}, '48', fullWidth('0.7')), { 48: 0.7 });
+  assert.deepEqual(withRatioInput({}, 'tag:existing', fullWidth('0.7')), {
+    'tag:existing': 0.7
+  });
   // 小数点写作逗号的地区，手机的数字键盘上只有逗号：按小数点处理
   assert.equal(parseRatioInput('0,85'), 0.85);
   assert.equal(parseRatioInput('1,5'), 1.5);
   assert.equal(parseRatioInput('0,0'), null);
 });
 
-test('resetting channel types keeps billing tag discounts', () => {
-  const base = { 48: 0.9, 14: 0.8, 'tag:vertex-claude': 0.85 };
-  assert.equal(hasChannelTypeRatios(base), true);
-  assert.deepEqual(withoutChannelTypeRatios(base), {
-    'tag:vertex-claude': 0.85
-  });
-  assert.equal(hasChannelTypeRatios({ 'tag:vertex-claude': 0.85 }), false);
-  assert.equal(hasChannelTypeRatios({}), false);
-});
-
 test('tag rows list channel tags first, then saved tags no channel uses', () => {
   const saved = {
-    48: 0.9,
     'tag:vertex-claude': 0.85,
     'tag:retired': 0.6,
     'tag:also-retired': 0.5
@@ -210,7 +168,7 @@ test('tag rows list channel tags first, then saved tags no channel uses', () => 
     { tag: 'also-retired', status: 'unused', channelCount: 0, ratio: 0.5 },
     { tag: 'retired', status: 'unused', channelCount: 0, ratio: 0.6 }
   ]);
-  assert.deepEqual(billingTagRows({ 48: 0.9 }, []), []);
+  assert.deepEqual(billingTagRows({}, []), []);
   // 标签列表加载失败：已保存的折扣照常列出，但无法判断是否还在使用
   assert.deepEqual(billingTagRows(saved, null), [
     { tag: 'also-retired', status: 'unknown', channelCount: 0, ratio: 0.5 },
@@ -231,7 +189,7 @@ test('tag rows list channel tags first, then saved tags no channel uses', () => 
   );
   assert.deepEqual(
     billingTagRows(
-      parseChannelRatios('{"tag:constructor":0.5,"tag:__proto__":0.4}'),
+      toBillingTagForm(JSON.parse('{"constructor":0.5,"__proto__":0.4}')),
       []
     ),
     [
@@ -245,27 +203,27 @@ test('editing through the whole record keeps the user form submittable', async (
   const { createFormControl } = require('react-hook-form');
   const { zodResolver } = require('@hookform/resolvers/zod');
   const z = require('zod');
-  // 与 sections/user/user-form.tsx 的 channel_ratios 校验一致
+  // 与 sections/user/user-form.tsx 的 billing_tag_discounts 校验一致
   const schema = z.object({
-    channel_ratios: z.record(z.string(), z.number()).optional()
+    billing_tag_discounts: z.record(z.string(), z.number()).optional()
   });
   // current 对应编辑器里 useController 的 field.value
-  let current = parseChannelRatios('{"48":0.9}');
+  let current = toBillingTagForm({ target: 0.9 });
   const form = createFormControl({
     resolver: zodResolver(schema),
-    defaultValues: { channel_ratios: current }
+    defaultValues: { billing_tag_discounts: current }
   });
   const edit = (key, raw) => {
     const next = withRatioInput(current, key, raw);
     if (!next) return;
     current = next;
-    form.setValue('channel_ratios', next);
+    form.setValue('billing_tag_discounts', next);
   };
   // 带点号的标签不能被当成嵌套路径
   edit('tag:vertex.gemini', '0.7');
   edit('tag:vertex-claude', '0.85');
   edit('tag:vertex-claude', '');
-  edit('14', 'abc');
+  edit('tag:constructor', 'abc');
 
   let submitted;
   let invalid;
@@ -278,29 +236,8 @@ test('editing through the whole record keeps the user form submittable', async (
     }
   )();
   assert.equal(invalid, undefined);
-  assert.deepEqual(
-    JSON.parse(serializeChannelRatios(submitted.channel_ratios)),
-    { 48: 0.9, 'tag:vertex.gemini': 0.7 }
-  );
-});
-
-test('Enter that confirms an input method candidate is not a plain Enter', () => {
-  assert.equal(
-    isPlainEnterKey({ key: 'Enter', isComposing: false, keyCode: 13 }),
-    true
-  );
-  // Chrome、Firefox：组合输入期间的回车
-  assert.equal(
-    isPlainEnterKey({ key: 'Enter', isComposing: true, keyCode: 229 }),
-    false
-  );
-  // Safari：确认候选的回车到达时组合输入已经结束，只有 keyCode 是 229
-  assert.equal(
-    isPlainEnterKey({ key: 'Enter', isComposing: false, keyCode: 229 }),
-    false
-  );
-  assert.equal(
-    isPlainEnterKey({ key: 'a', isComposing: false, keyCode: 65 }),
-    false
-  );
+  assert.deepEqual(fromBillingTagForm(submitted.billing_tag_discounts), {
+    target: 0.9,
+    'vertex.gemini': 0.7
+  });
 });

@@ -43,7 +43,6 @@ export interface UserSelf {
   verification_code: string;
   wechat_id: string;
   /** 渠道折扣（JSON 字符串）。只在管理员读用户时原样返回。 */
-  channel_ratios?: string;
   // 以下是团队（主账号与成员账号）相关的字段，旧版本的后端没有。
   /** 所属主账号的 id；主账号自己是 0。 */
   parent_id?: number;
