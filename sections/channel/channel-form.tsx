@@ -131,9 +131,9 @@ const formSchema = z.object({
   auto_enabled: z.boolean().default(true),
   // 测试模型：指定自动测试渠道时使用的模型名
   test_model: z.string().optional(),
-  // 新增：支持 Token 计数功能（仅 Anthropic 和 AWS Claude 渠道）
+  // 支持 Token 计数功能（Anthropic、AWS Claude 和 Vercel）
   support_count_tokens: z.boolean().default(false),
-  // Beta 过滤模式（Claude 相关渠道：Anthropic/AWS Claude/Vertex AI）
+  // Beta 过滤模式（Anthropic、AWS Claude、Vertex AI 和 Vercel）
   beta_filter_mode: z.string().optional()
 
   // company: z.string().min(1, {
@@ -1137,6 +1137,8 @@ export default function ChannelForm() {
         return 'Format: AK|SK|Region, e.g. AKIA1234567890ABCDEF|wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY|us-east-1';
       case '41':
         return 'Format: AK|SK, e.g. your-access-key|your-secret-key';
+      case '51':
+        return 'Enter your Vercel AI Gateway API key.';
       default:
         return 'Enter the API key for this channel.';
     }
@@ -1329,17 +1331,17 @@ export default function ChannelForm() {
             config.vertex_model_region = values.vertex_model_region;
           }
         }
-        // 新增：支持 Token 计数配置（仅 Anthropic=14 和 AWS Claude=33 渠道）
+        // 支持 Token 计数的渠道
         const channelType = Number(values.type);
         if (
-          (channelType === 14 || channelType === 33) &&
+          [14, 33, 51].includes(channelType) &&
           values.support_count_tokens
         ) {
           config.support_count_tokens = values.support_count_tokens;
         }
-        // Beta 过滤模式（Claude 相关渠道：14=Anthropic, 33=AWS Claude, 48=Vertex AI）
+        // Claude 渠道的 Beta 过滤模式
         if (
-          (channelType === 14 || channelType === 33 || channelType === 48) &&
+          [14, 33, 48, 51].includes(channelType) &&
           values.beta_filter_mode &&
           values.beta_filter_mode !== 'none'
         ) {
@@ -2555,7 +2557,11 @@ export default function ChannelForm() {
                               templateLabel="Fill template"
                               keyPlaceholder="Requested model name"
                               valuePlaceholder="Actual model name to use"
-                              extraText="Keys are the requested model name, values are the replacement."
+                              extraText={
+                                form.watch('type') === '51'
+                                  ? 'Claude aliases are converted to Vercel model IDs automatically. Add a mapping to override the default target.'
+                                  : 'Keys are the requested model name, values are the replacement.'
+                              }
                               channelModels={form.watch('models') || []}
                               onAddModels={(models) => {
                                 const currentModels =
@@ -3464,7 +3470,9 @@ ${type2secretPrompt(form.watch('type'))}`}
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          {form.watch('type') === '50' ? 'Base URL' : 'Agent'}
+                          {['50', '51'].includes(form.watch('type'))
+                            ? 'Base URL'
+                            : 'Agent'}
                         </FormLabel>
                         <FormControl>
                           <Textarea
@@ -3474,6 +3482,8 @@ ${type2secretPrompt(form.watch('type'))}`}
                                 ? 'Default: https://qianfan.baidubce.com (also accepts /v2 or /anthropic).'
                                 : form.watch('type') === '50'
                                 ? 'Default: https://api.typesafe.ai (also accepts /v1 or /v1/systemone).'
+                                : form.watch('type') === '51'
+                                ? 'Default: https://ai-gateway.vercel.sh'
                                 : 'This option is used to make API calls through the proxy station, please enter the proxy address in the format https://domain.com'
                             }
                             {...field}
@@ -3679,8 +3689,7 @@ ${type2secretPrompt(form.watch('type'))}`}
                 )}
               />
 
-              {/* 支持 Token 计数 - 仅 Anthropic (14) 和 AWS Claude (33) 渠道显示 */}
-              {(form.watch('type') === '14' || form.watch('type') === '33') && (
+              {['14', '33', '51'].includes(form.watch('type')) && (
                 <FormField
                   control={form.control}
                   name="support_count_tokens"
@@ -3707,8 +3716,7 @@ ${type2secretPrompt(form.watch('type'))}`}
                 />
               )}
 
-              {/* Beta 过滤模式 - Claude 相关渠道显示 (14/33/48) */}
-              {['14', '33', '48'].includes(form.watch('type')) && (
+              {['14', '33', '48', '51'].includes(form.watch('type')) && (
                 <FormField
                   control={form.control}
                   name="beta_filter_mode"
