@@ -5,6 +5,7 @@ interface ApiHandlerOptions {
   requireAuth?: boolean;
   endpoint: string;
   useParams?: boolean;
+  noStore?: boolean;
 }
 
 export class ApiHandler {
@@ -12,12 +13,14 @@ export class ApiHandler {
   private endpoint: string;
   private requireAuth: boolean;
   private useParams: boolean;
+  private noStore: boolean;
 
   constructor(options: ApiHandlerOptions) {
     this.baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || '';
     this.endpoint = options.endpoint;
     this.requireAuth = options.requireAuth ?? true;
     this.useParams = options.useParams ?? false;
+    this.noStore = options.noStore ?? false;
   }
 
   private async getAuthHeaders() {
@@ -72,7 +75,7 @@ export class ApiHandler {
         headers,
         redirect: 'follow'
       };
-      if (isMetrics) fetchOptions.cache = 'no-store';
+      if (isMetrics || this.noStore) fetchOptions.cache = 'no-store';
 
       // 只对非 GET 请求处理请求体
       if (method !== 'GET') {
@@ -90,6 +93,8 @@ export class ApiHandler {
       const responseHeaders = new Headers({
         'Content-Type': 'application/json'
       });
+      if (this.noStore)
+        responseHeaders.set('Cache-Control', 'private, no-store');
       if (isMetrics) {
         responseHeaders.set(
           'Cache-Control',
@@ -111,7 +116,9 @@ export class ApiHandler {
           }),
           {
             status: response.status,
-            headers: { 'Content-Type': 'application/json' }
+            headers: this.noStore
+              ? responseHeaders
+              : { 'Content-Type': 'application/json' }
           }
         );
       }
