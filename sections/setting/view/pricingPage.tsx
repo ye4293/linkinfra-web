@@ -179,7 +179,34 @@ const formatRatio = (ratio: number): string => {
 };
 
 export default function PricingPage() {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
+  const zh = lang === 'zh';
+  const [contextPrices, setContextPrices] = useState('{}');
+  const [savedContext, setSavedContext] = useState('{}');
+  const tierLabel = zh ? '阶梯计费' : 'Context tiers';
+  async function saveContext() {
+    if (!validateJSON(contextPrices, tierLabel)) return;
+    try {
+      setIsLoading(true);
+      const response = await fetch('/api/option', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: 'ModelContextPricing',
+          value: contextPrices
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success)
+        throw new Error(result.message || p.saveFailed);
+      setSavedContext(contextPrices);
+      toast.success(p.saveSuccess);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : p.saveFailed);
+    } finally {
+      setIsLoading(false);
+    }
+  }
   const p = t.pricing;
   const [activeTab, setActiveTab] = useState('ratio-settings');
   const [durationModels, setDurationModels] = useState<string[]>([]);
@@ -358,6 +385,12 @@ export default function PricingPage() {
       const result = await response.json();
       if (result.success && result.data) {
         const options = result.data;
+        const raw = formatJSON(
+          options.find((o: Option) => o.key === 'ModelContextPricing')?.value ??
+            '{}'
+        );
+        setContextPrices(raw);
+        setSavedContext(raw);
 
         const perCallOption = options.find(
           (o: Option) => o.key === 'PerCallPricing'
@@ -566,7 +599,9 @@ export default function PricingPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ key, value })
         });
-        if (!response.ok) throw new Error(`Failed to save ${key}`);
+        const result = await response.json();
+        if (!response.ok || !result.success)
+          throw new Error(result.message || `Failed to save ${key}`);
       };
 
       await saveOption('PerCallPricing', perCallPricing);
@@ -625,7 +660,9 @@ export default function PricingPage() {
       model_ratio: mr.toString(),
       completion_ratio: (model.completion_ratio || 0).toString(),
       cache_ratio: (model.cache_ratio || 0).toString(),
-      create_cache_ratio: (model.create_cache_ratio || 0).toString(),
+      create_cache_ratio: model.create_cache_ratio
+        ? model.create_cache_ratio.toString()
+        : '',
       image_input_ratio: (model.image_input_ratio || 0).toString(),
       image_output_ratio: (model.image_output_ratio || 0).toString(),
       audio_input_ratio: (model.audio_input_ratio || 0).toString(),
@@ -710,6 +747,13 @@ export default function PricingPage() {
       const ratioKey = subMap[field] as keyof EditingRow;
       if (baseInputPrice > 0) {
         const price = parseFloat(value);
+        if (
+          price === 0 &&
+          (field === 'cache_price' || field === 'create_cache_price')
+        ) {
+          next[ratioKey] = '0';
+          return next;
+        }
         next[ratioKey] =
           !isNaN(price) && price > 0
             ? formatRatio(priceToRatio(price, baseInputPrice))
@@ -1276,6 +1320,7 @@ export default function PricingPage() {
             <TabsTrigger value="visual-pricing">
               {p.tabVisualPricing}
             </TabsTrigger>
+            <TabsTrigger value="context">{tierLabel}</TabsTrigger>
             <TabsTrigger value="unset-models">{p.tabUnsetModels}</TabsTrigger>
             <TabsTrigger value="video-pricing">{p.tabVideoPricing}</TabsTrigger>
             <TabsTrigger value="duration-pricing">
@@ -1284,6 +1329,45 @@ export default function PricingPage() {
           </TabsList>
 
           {/* ==================== 模型倍率设置 Tab ==================== */}
+          <TabsContent value="context" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Label
+                htmlFor="context-prices"
+                className="text-base font-semibold"
+              >
+                OpenAI / Gemini · {tierLabel}
+              </Label>
+              <Button
+                onClick={saveContext}
+                disabled={isLoading || savedContext === contextPrices}
+              >
+                <Save className="mr-2 h-4 w-4" />
+                {p.save}
+              </Button>
+            </div>
+            <p className="max-w-3xl text-sm text-muted-foreground">
+              {zh
+                ? '按完整模型名配置。输入总量含缓存，严格超过 after 时整次请求切档。input 乘以输入和缓存单价，output 乘以输出单价。多个阈值按升序排列。'
+                : 'Use exact model IDs and ascending thresholds. When total input including cache exceeds after, input scales all input and cache prices, and output scales the output price for the entire request.'}
+            </p>
+            <p className="max-w-3xl text-sm text-muted-foreground">
+              {zh
+                ? 'OpenAI 30 分钟写入沿用缓存创建倍率。12 小时写入默认为其两倍，可用 write_12h_ratio 指定相对普通输入的倍率。'
+                : 'OpenAI 30m writes use the cache write ratio. 12h writes default to twice that rate. Set write_12h_ratio relative to regular input to override it.'}
+            </p>
+            <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs">
+              {
+                '{"gpt-6.3-astra":{"tiers":[{"after":272000,"input":2,"output":1.5}],"write_12h_ratio":2.5}}'
+              }
+            </pre>
+            <Textarea
+              id="context-prices"
+              spellCheck={false}
+              value={contextPrices}
+              onChange={(e) => setContextPrices(e.target.value)}
+              className="h-[48vh] font-mono text-sm"
+            />
+          </TabsContent>
           <TabsContent value="ratio-settings" className="space-y-6">
             <div className="flex justify-end">
               <Button onClick={handleSaveRatioSettings} disabled={isLoading}>
@@ -1335,7 +1419,9 @@ export default function PricingPage() {
 
             <div className="space-y-2">
               <Label className="text-base font-semibold">
-                Cache write ratio (OpenAI / Claude 5m)
+                {zh
+                  ? '缓存创建倍率（OpenAI 30 分钟 / Claude 5 分钟）'
+                  : 'Cache write ratio (OpenAI 30m / Claude 5m)'}
               </Label>
               <Textarea
                 value={createCacheRatio}
@@ -1344,10 +1430,9 @@ export default function PricingPage() {
                 className="h-32 font-mono text-sm"
               />
               <p className="text-sm text-muted-foreground">
-                Used for OpenAI cache writes and Claude 5-minute cache writes.
-                Claude 1-hour writes are automatically billed at 2× the input
-                price (1.6× the configured 5-minute write price when set to the
-                standard 1.25× rate).
+                {zh
+                  ? 'OpenAI 12 小时写入默认按 30 分钟的 2 倍计费，Claude 1 小时按 5 分钟的 1.6 倍计费。'
+                  : 'OpenAI 12h defaults to 2× the 30m rate. Claude 1h costs 1.6× the 5m rate.'}
               </p>
             </div>
 
@@ -1712,7 +1797,7 @@ export default function PricingPage() {
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-sm">Cache write / 5m</Label>
+                          <Label className="text-sm">Write · 30m / 5m</Label>
                           <Input
                             type="number"
                             step="0.001"
@@ -1924,7 +2009,7 @@ export default function PricingPage() {
                         Cache read
                       </TableHead>
                       <TableHead className="w-[80px] bg-blue-50/50 px-1 text-center text-xs dark:bg-blue-950/30">
-                        Cache write / 5m
+                        Write · 30m / 5m
                       </TableHead>
                       <TableHead className="w-[70px] bg-blue-50/50 px-1 text-center text-xs dark:bg-blue-950/30">
                         Image in

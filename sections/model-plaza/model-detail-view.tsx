@@ -1,6 +1,9 @@
 'use client';
 import { useText } from '@/components/locale-text';
-import { modelPrices } from '@/components/landing/catalog';
+import {
+  modelPrices,
+  formatPrice as tokenPrice
+} from '@/components/landing/catalog';
 import { DiscountPrice } from '@/components/discount-price';
 import { DurationPrice } from '@/components/duration-price';
 
@@ -324,6 +327,89 @@ export default function ModelDetailView({
                 }
               />
             </div>
+          )}
+
+          {pricing?.context_pricing && prices && (
+            <Card className="mb-6">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">
+                  {lang === 'zh'
+                    ? '上下文阶梯价 · 美元 / 百万 token'
+                    : 'Context pricing · USD / 1M tokens'}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full whitespace-nowrap text-right text-sm tabular-nums">
+                  <thead className="text-muted-foreground">
+                    <tr>
+                      {(lang === 'zh'
+                        ? [
+                            '输入 token',
+                            '输入',
+                            '输出',
+                            '缓存读取',
+                            '写入 30 分钟',
+                            '写入 12 小时'
+                          ]
+                        : [
+                            'Input tokens',
+                            'Input',
+                            'Output',
+                            'Read',
+                            '30m write',
+                            '12h write'
+                          ]
+                      )
+                        .slice(0, pricing.context_pricing.write == null ? 4 : 6)
+                        .map((label) => (
+                          <th
+                            className="px-3 py-2 font-medium first:text-left"
+                            key={label}
+                          >
+                            {label}
+                          </th>
+                        ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      { after: 0, input: 1, output: 1 },
+                      ...(pricing.context_pricing.tiers ?? [])
+                    ].map((tier, i, rows) => {
+                      const rates = pricing.context_pricing!;
+                      const input = prices.input * tier.input;
+                      const upper = rows[i + 1]?.after;
+                      return (
+                        <tr key={tier.after} className="border-t">
+                          <td className="px-3 py-2 text-left">
+                            {(tier.after + (i ? 1 : 0)).toLocaleString('en-US')}{' '}
+                            – {upper?.toLocaleString('en-US') ?? '∞'}
+                          </td>
+                          <td className="px-3">{tokenPrice(input)}</td>
+                          <td className="px-3">
+                            {tokenPrice(prices.output * tier.output)}
+                          </td>
+                          <td className="px-3">
+                            {tokenPrice(input * rates.read)}
+                          </td>
+                          {rates.write != null && rates.write_12h != null && (
+                            <>
+                              {' '}
+                              <td className="px-3">
+                                {tokenPrice(input * rates.write)}
+                              </td>
+                              <td className="px-3">
+                                {tokenPrice(input * rates.write_12h)}
+                              </td>
+                            </>
+                          )}{' '}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
           )}
 
           {/* Performance metrics */}

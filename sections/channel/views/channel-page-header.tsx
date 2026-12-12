@@ -49,8 +49,11 @@ export default function ChannelPageHeader({
     <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-3xl font-bold tracking-tight">
-            {t.channelPage.title} ({total})
+          <h2 className="text-2xl font-semibold tracking-tight">
+            {t.channelPage.title}{' '}
+            <span className="ml-1 rounded-md bg-muted px-2 py-1 align-middle text-sm font-medium tabular-nums text-muted-foreground">
+              {total}
+            </span>
           </h2>
           {canEditSettings ? (
             <>
@@ -81,13 +84,16 @@ export default function ChannelPageHeader({
             </span>
           ) : null}
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           {t.channelPage.description}
         </p>
       </div>
       <Link
         href="/dashboard/channel/create"
-        className={cn(buttonVariants({ variant: 'default' }), 'shrink-0')}
+        className={cn(
+          buttonVariants({ variant: 'default' }),
+          'w-full shrink-0 sm:w-auto'
+        )}
       >
         <Plus className="mr-2 h-4 w-4" /> {t.channelPage.addNew}
       </Link>

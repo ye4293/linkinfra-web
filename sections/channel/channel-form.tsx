@@ -38,114 +38,123 @@ import request from '@/app/lib/clientFetch';
 import JSONEditor from '@/components/json-editor';
 import { ModelSelectModal } from './model-select-modal';
 
-const classificationName = z.string().trim().refine(
-  (name) => new TextEncoder().encode(name.toLowerCase()).length <= 64 && !name.includes('/'),
-  '名称最多 64 字节，不能包含斜线。'
-).optional();
+const classificationName = z
+  .string()
+  .trim()
+  .refine(
+    (name) =>
+      new TextEncoder().encode(name.toLowerCase()).length <= 64 &&
+      !name.includes('/'),
+    '名称最多 64 字节，不能包含斜线。'
+  )
+  .optional();
 
-const formSchema = z.object({
-  type: z.string().min(1, {
-    message: 'Type is required.'
-  }),
-  name: z.string().min(1, {
-    message: 'Name is required.'
-  }),
-  groups: z.array(z.string()).min(1, {
-    message: 'Please select at least one group.'
-  }),
-  key: z.string().optional(),
-  // 新增批量创建相关字段
-  batch_create: z.boolean().default(false),
-  aggregate_mode: z.boolean().default(false),
-  batch_keys: z.string().optional(),
-  // 多密钥配置选项
-  key_selection_mode: z.number().default(1), // 0=轮询, 1=随机
-  batch_import_mode: z.number().default(1), // 0=覆盖, 1=追加
-  // Vertex AI 配置选项（移除，直接同时支持手动输入和文件上传）
-  // key: z.string().superRefine((val, ctx) => {
-  //   const type = (ctx.path[0] === 'type') ? ctx.path[0] : '';
-  //   if (type !== '33' && type !== '42' && !val) {
-  //     ctx.addIssue({
-  //       code: z.ZodIssueCode.custom,
-  //       message: 'Key is required for this channel type.'
-  //     });
-  //   }
-  // }),
+const formSchema = z
+  .object({
+    type: z.string().min(1, {
+      message: 'Type is required.'
+    }),
+    name: z.string().min(1, {
+      message: 'Name is required.'
+    }),
+    groups: z.array(z.string()).min(1, {
+      message: 'Please select at least one group.'
+    }),
+    key: z.string().optional(),
+    // 新增批量创建相关字段
+    batch_create: z.boolean().default(false),
+    aggregate_mode: z.boolean().default(false),
+    batch_keys: z.string().optional(),
+    // 多密钥配置选项
+    key_selection_mode: z.number().default(1), // 0=轮询, 1=随机
+    batch_import_mode: z.number().default(1), // 0=覆盖, 1=追加
+    // Vertex AI 配置选项（移除，直接同时支持手动输入和文件上传）
+    // key: z.string().superRefine((val, ctx) => {
+    //   const type = (ctx.path[0] === 'type') ? ctx.path[0] : '';
+    //   if (type !== '33' && type !== '42' && !val) {
+    //     ctx.addIssue({
+    //       code: z.ZodIssueCode.custom,
+    //       message: 'Key is required for this channel type.'
+    //     });
+    //   }
+    // }),
 
-  base_url: z.string().optional(),
-  other: z.string().optional(),
-  region: z.string().optional(),
-  provider_group: classificationName,
-  source: classificationName,
-  provider: z.string().trim().max(128).optional(),
-  // 计费标签：只用于用户折扣和消耗统计，不参与选渠与重试
-  billing_tag: z
-    .string()
-    .trim()
-    .max(BILLING_TAG_MAX_LENGTH, {
-      message: `Billing tag cannot exceed ${BILLING_TAG_MAX_LENGTH} characters.`
-    })
-    .regex(BILLING_TAG_INPUT_PATTERN, {
-      message: "Billing tag may only contain letters, digits, '.', '_' and '-'."
-    })
-    .optional(),
-  ak: z.string().optional(),
-  sk: z.string().optional(),
-  vertex_ai_project_id: z.string().optional(),
-  vertex_ai_adc: z.string().optional(),
-  google_storage: z.string().optional(),
-  // Vertex AI 新增配置
-  vertex_key_type: z.enum(['json', 'api_key']).optional(), // 密钥格式
-  vertex_model_region: z.string().optional(), // 模型专用区域 JSON
-  // AWS Bedrock 密钥格式
-  aws_key_type: z.string().optional(), // ak_sk 或 api_key，空则自动识别
-  user_id: z.string().optional(),
-  model_mapping: z.string().optional(),
-  header_override: z.string().optional(), // 自定义请求头覆盖
-  models: z.array(z.string(), {
-    required_error: 'Please select at least one model.'
-  }),
-  customModelName: z.string().optional(),
-  priority: z
-    .number()
-    .min(0, {
-      message: 'Priority must be 0 or greater.'
-    })
-    .optional(),
-  weight: z
-    .number()
-    .min(0, {
-      message: 'Weight must be 0 or greater.'
-    })
-    .optional(),
-  discount: z
-    .number()
-    .min(0.01, {
-      message: 'Discount multiplier must be greater than 0.'
-    })
-    .max(1, {
-      message: 'Discount multiplier cannot exceed 1.'
-    })
-    .optional(),
-  auto_disabled: z.boolean().default(true),
-  auto_enabled: z.boolean().default(true),
-  // 测试模型：指定自动测试渠道时使用的模型名
-  test_model: z.string().optional(),
-  // 支持 Token 计数功能（Anthropic、AWS Claude 和 Vercel）
-  support_count_tokens: z.boolean().default(false),
-  // Beta 过滤模式（Anthropic、AWS Claude、Vertex AI 和 Vercel）
-  beta_filter_mode: z.string().optional()
+    base_url: z.string().optional(),
+    other: z.string().optional(),
+    region: z.string().optional(),
+    provider_group: classificationName,
+    source: classificationName,
+    provider: z.string().trim().max(128).optional(),
+    // 计费标签：只用于用户折扣和消耗统计，不参与选渠与重试
+    billing_tag: z
+      .string()
+      .trim()
+      .max(BILLING_TAG_MAX_LENGTH, {
+        message: `Billing tag cannot exceed ${BILLING_TAG_MAX_LENGTH} characters.`
+      })
+      .regex(BILLING_TAG_INPUT_PATTERN, {
+        message:
+          "Billing tag may only contain letters, digits, '.', '_' and '-'."
+      })
+      .optional(),
+    ak: z.string().optional(),
+    sk: z.string().optional(),
+    vertex_ai_project_id: z.string().optional(),
+    vertex_ai_adc: z.string().optional(),
+    google_storage: z.string().optional(),
+    // Vertex AI 新增配置
+    vertex_key_type: z.enum(['json', 'api_key']).optional(), // 密钥格式
+    vertex_model_region: z.string().optional(), // 模型专用区域 JSON
+    // AWS Bedrock 密钥格式
+    aws_key_type: z.string().optional(), // ak_sk 或 api_key，空则自动识别
+    user_id: z.string().optional(),
+    model_mapping: z.string().optional(),
+    header_override: z.string().optional(), // 自定义请求头覆盖
+    models: z.array(z.string(), {
+      required_error: 'Please select at least one model.'
+    }),
+    customModelName: z.string().optional(),
+    priority: z
+      .number()
+      .min(0, {
+        message: 'Priority must be 0 or greater.'
+      })
+      .optional(),
+    weight: z
+      .number()
+      .min(0, {
+        message: 'Weight must be 0 or greater.'
+      })
+      .optional(),
+    discount: z
+      .number()
+      .min(0.01, {
+        message: 'Discount multiplier must be greater than 0.'
+      })
+      .max(1, {
+        message: 'Discount multiplier cannot exceed 1.'
+      })
+      .optional(),
+    auto_disabled: z.boolean().default(true),
+    auto_enabled: z.boolean().default(true),
+    // 测试模型：指定自动测试渠道时使用的模型名
+    test_model: z.string().optional(),
+    // 支持 Token 计数功能（Anthropic、AWS Claude 和 Vercel）
+    support_count_tokens: z.boolean().default(false),
+    // Beta 过滤模式（Anthropic、AWS Claude、Vertex AI 和 Vercel）
+    beta_filter_mode: z.string().optional()
 
-  // company: z.string().min(1, {
-  //   message: 'Company name is required.'
-  // }),
-  // gender: z.enum(['male', 'female', 'other'], {
-  //   required_error: 'Please select a gender.'
-  // })
-}).refine((values) => !values.source || !!values.provider_group, {
-  path: ['provider_group'],
-  message: '填写子来源时，请同时填写 Provider 大类。'
-});
+    // company: z.string().min(1, {
+    //   message: 'Company name is required.'
+    // }),
+    // gender: z.enum(['male', 'female', 'other'], {
+    //   required_error: 'Please select a gender.'
+    // })
+  })
+  .refine((values) => !values.source || !!values.provider_group, {
+    path: ['provider_group'],
+    message: '填写子来源时，请同时填写 Provider 大类。'
+  });
 
 interface ModelOption {
   id: string;
@@ -181,7 +190,8 @@ interface ParamsOption extends Omit<Channel, 'type'> {
 export default function ChannelForm() {
   const router = useRouter();
   const { channelId } = useParams();
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
+  const zh = lang === 'zh';
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1333,10 +1343,7 @@ export default function ChannelForm() {
         }
         // 支持 Token 计数的渠道
         const channelType = Number(values.type);
-        if (
-          [14, 33, 51].includes(channelType) &&
-          values.support_count_tokens
-        ) {
+        if ([14, 33, 51].includes(channelType) && values.support_count_tokens) {
           config.support_count_tokens = values.support_count_tokens;
         }
         // Claude 渠道的 Beta 过滤模式
@@ -1581,28 +1588,49 @@ export default function ChannelForm() {
   return (
     <div className="mx-auto w-full max-w-6xl">
       <Card className="border-gray-200 shadow-sm dark:border-gray-800">
-        <CardHeader className="border-b border-gray-100 bg-white dark:border-gray-800 dark:bg-gray-950">
-          <CardTitle className="flex items-center gap-3 text-left text-2xl font-semibold text-gray-900 dark:text-gray-100">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-800">
-              <span className="text-lg">⚙️</span>
-            </div>
-            {channelId !== 'create' ? 'Edit channel' : 'New channel'}
-          </CardTitle>
-          <p className="text-sm text-gray-600 dark:text-gray-400">
+        <CardHeader className="gap-3 border-b p-4 sm:p-6">
+          <CardTitle className="text-xl font-semibold">
             {channelId !== 'create'
-              ? 'Update channel configuration and keep everything running smoothly.'
-              : 'Configure a new channel. Supports single and bulk creation.'}
-          </p>
+              ? zh
+                ? '编辑渠道'
+                : 'Edit channel'
+              : t.channelPage.addNew}
+          </CardTitle>
+          <nav
+            className="flex flex-wrap gap-1"
+            aria-label={zh ? '渠道配置' : 'Channel configuration'}
+          >
+            {[
+              ['basic', zh ? '基本配置' : 'Connection'],
+              ['routing', zh ? '路由与权重' : 'Routing'],
+              ...(form.watch('type') !== '43'
+                ? [['models', zh ? '模型与映射' : 'Models']]
+                : []),
+              ['patrol', zh ? '上游巡检' : 'Upstream checks'],
+              ['save', zh ? '保存设置' : 'Save settings']
+            ].map(([id, label]) => (
+              <a
+                key={id}
+                className="rounded-md bg-muted px-3 py-1.5 text-sm font-medium hover:bg-accent hover:text-primary focus-visible:ring-2"
+                href={'#channel-' + id}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
         </CardHeader>
-        <CardContent className="p-6">
+        <CardContent className="p-3 sm:p-6">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
               {/* 主要配置区域 */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <div className="space-y-6">
-                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900">
-                    <h3 className="mb-4 flex items-center gap-2 text-lg font-medium text-gray-800 dark:text-gray-200">
-                      <span>⚙️</span> Basic configuration
+                  <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
+                    <h3
+                      id="channel-basic"
+                      className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+                    >
+                      {zh ? '基本配置' : 'Basic configuration'}
                     </h3>
                     <div className="space-y-4">
                       <FormField
@@ -1707,7 +1735,8 @@ export default function ChannelForm() {
                               />
                             </FormControl>
                             <p className="text-sm text-muted-foreground">
-                              填写已验证兼容的资源标识。留空时，无状态请求可跨大类重试，带状态的 Responses 历史固定在原渠道。
+                              填写已验证兼容的资源标识。留空时，无状态请求可跨大类重试，带状态的
+                              Responses 历史固定在原渠道。
                             </p>
                             <FormMessage />
                           </FormItem>
@@ -1836,9 +1865,12 @@ export default function ChannelForm() {
 
                 {/* 右侧配置区域 */}
                 <div className="space-y-6">
-                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900">
-                    <h3 className="mb-4 flex items-center gap-2 text-lg font-medium text-gray-800 dark:text-gray-200">
-                      <span>🔑</span> Performance settings
+                  <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
+                    <h3
+                      id="channel-routing"
+                      className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+                    >
+                      {zh ? '路由与权重' : 'Performance settings'}
                     </h3>
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1986,9 +2018,12 @@ export default function ChannelForm() {
                     form.watch('type') === '17' ||
                     form.watch('type') === '34' ||
                     form.watch('type') === '40') && (
-                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900">
-                      <h3 className="mb-4 flex items-center gap-2 text-lg font-medium text-gray-800 dark:text-gray-200">
-                        <span>🎯</span> Special configuration
+                    <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
+                      <h3
+                        id="channel-special"
+                        className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+                      >
+                        {zh ? '渠道专属配置' : 'Special configuration'}
                       </h3>
                       <div className="space-y-4">
                         {form.watch('type') === '18' && (
@@ -2112,9 +2147,12 @@ export default function ChannelForm() {
 
               {/* 模型和映射配置区域 */}
               {form.watch('type') !== '43' && (
-                <div className="rounded-lg border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900">
-                  <h3 className="mb-4 flex items-center gap-2 text-lg font-medium text-gray-800 dark:text-gray-200">
-                    <span>🤖</span> Model configuration
+                <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
+                  <h3
+                    id="channel-models"
+                    className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+                  >
+                    {zh ? '模型与映射' : 'Model configuration'}
                   </h3>
                   <div className="space-y-6">
                     {/* 自定义模型名称 - 移到顶部 */}
@@ -3831,9 +3869,12 @@ ${type2secretPrompt(form.watch('type'))}`}
               )}
 
               {/* 上游模型巡检配置 */}
-              <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-5 dark:border-indigo-800 dark:bg-indigo-950/30">
-                <h3 className="mb-4 flex items-center gap-2 text-lg font-medium text-indigo-800 dark:text-indigo-200">
-                  <span>🔄</span> Upstream model patrol
+              <div className="rounded-xl border bg-card p-4 sm:p-5">
+                <h3
+                  id="channel-patrol"
+                  className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+                >
+                  {zh ? '上游模型巡检' : 'Upstream model patrol'}
                 </h3>
                 <div className="space-y-4">
                   {/* 开启巡检开关 */}
@@ -4067,7 +4108,10 @@ ${type2secretPrompt(form.watch('type'))}`}
               </div>
 
               {/* 提交按钮区域 */}
-              <div className="rounded-lg border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-900">
+              <div
+                id="channel-save"
+                className="scroll-mt-20 rounded-xl border bg-card p-4 sm:p-5"
+              >
                 <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
                   <div className="flex gap-3">
                     <Button
@@ -4076,8 +4120,7 @@ ${type2secretPrompt(form.watch('type'))}`}
                       className="border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
                       onClick={() => window.history.back()}
                     >
-                      <span className="mr-2">⬅️</span>
-                      Back to list
+                      {zh ? '返回列表' : 'Back to list'}
                     </Button>
                   </div>
 
@@ -4098,15 +4141,6 @@ ${type2secretPrompt(form.watch('type'))}`}
                       disabled={isSubmitting}
                       className="bg-gray-900 px-8 py-2 font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200"
                     >
-                      {!isSubmitting && (
-                        <span className="mr-2">
-                          {channelId !== 'create'
-                            ? '✅'
-                            : form.watch('batch_create')
-                            ? '🚀'
-                            : '➕'}
-                        </span>
-                      )}
                       {isSubmitting
                         ? form.watch('batch_create') && batchProgress.total > 0
                           ? `Creating... (${batchProgress.current}/${batchProgress.total})`

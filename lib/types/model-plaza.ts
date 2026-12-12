@@ -17,6 +17,12 @@ export interface ModelPlazaItem {
   provider: string;
   price_type: 'ratio' | 'fixed' | 'duration';
   base_duration_price_per_minute?: number;
+  context_pricing?: {
+    tiers: { after: number; input: number; output: number }[] | null;
+    read: number;
+    write?: number;
+    write_12h?: number;
+  };
   base_input_price: number;
   base_output_price: number;
   base_fixed_price: number;
