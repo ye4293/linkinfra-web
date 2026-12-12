@@ -47,6 +47,8 @@ import {
   Layers3
 } from 'lucide-react';
 import { useLocale } from '@/components/providers/locale-provider';
+import ContextEditor from '@/sections/setting/context-editor';
+import type { ModelContext } from '@/lib/context-pricing';
 import DurationPricing from '@/sections/setting/duration-pricing';
 import ModelDiscountInput, {
   isValidModelDiscount
@@ -58,6 +60,7 @@ interface Option {
 }
 
 interface ModelPriceInfo {
+  context_pricing?: ModelContext;
   model_discount?: number;
   duration_price_per_minute?: number;
   model_name: string;
@@ -70,6 +73,7 @@ interface ModelPriceInfo {
   has_ratio: boolean;
   cache_ratio: number;
   create_cache_ratio: number;
+  effective_cache_write_ratio?: number;
   image_input_ratio: number;
   image_output_ratio: number;
   audio_input_ratio: number;
@@ -200,6 +204,7 @@ export default function PricingPage() {
       if (!response.ok || !result.success)
         throw new Error(result.message || p.saveFailed);
       setSavedContext(contextPrices);
+      void fetchConfiguredModels();
       toast.success(p.saveSuccess);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : p.saveFailed);
@@ -208,7 +213,8 @@ export default function PricingPage() {
     }
   }
   const p = t.pricing;
-  const [activeTab, setActiveTab] = useState('ratio-settings');
+  const [activeTab, setActiveTab] = useState('visual-pricing');
+  const [tierModel, setTierModel] = useState<ModelPriceInfo | null>(null);
   const [durationModels, setDurationModels] = useState<string[]>([]);
   const openDurationPricing = (models: string[]) => {
     setDurationModels(models);
@@ -1596,6 +1602,36 @@ export default function PricingPage() {
                       <TableRow key={model.model_name}>
                         <TableCell className="font-mono text-xs">
                           {model.model_name}
+                          {model.price_type === 'ratio' &&
+                            model.effective_cache_write_ratio != null &&
+                            (model.context_pricing ||
+                              /^(gpt-(?!image|audio|realtime)|o[134](-|$)|gemini-)/i.test(
+                                model.model_name
+                              )) &&
+                            model.input_price > 0 && (
+                              <Button
+                                variant={
+                                  model.context_pricing
+                                    ? 'secondary'
+                                    : 'outline'
+                                }
+                                size="sm"
+                                className="mt-1 flex h-6 gap-1 px-2 font-sans"
+                                disabled={contextPrices !== savedContext}
+                                title={
+                                  contextPrices !== savedContext
+                                    ? zh
+                                      ? '请先保存阶梯配置'
+                                      : 'Save pending tier edits first'
+                                    : tierLabel
+                                }
+                                onClick={() => setTierModel(model)}
+                              >
+                                <Layers3 className="h-3 w-3" />
+                                {tierLabel}{' '}
+                                {model.context_pricing?.tiers?.length || ''}
+                              </Button>
+                            )}
                         </TableCell>
                         <TableCell>
                           <ModelDiscountInput
@@ -1697,6 +1733,10 @@ export default function PricingPage() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
+                            aria-label={
+                              (zh ? '编辑价格 ' : 'Edit pricing ') +
+                              model.model_name
+                            }
                             onClick={() => startEditing(model)}
                           >
                             <Edit2 className="h-4 w-4" />
@@ -1717,6 +1757,19 @@ export default function PricingPage() {
               setConfiguredPageSize
             )}
 
+            {tierModel && (
+              <ContextEditor
+                model={tierModel}
+                close={() => setTierModel(null)}
+                saved={(raw) => {
+                  const formatted = formatJSON(raw);
+                  setContextPrices(formatted);
+                  setSavedContext(formatted);
+                  setTierModel(null);
+                  void fetchConfiguredModels();
+                }}
+              />
+            )}
             {/* 编辑倍率对话框 */}
             <Dialog
               open={editDialogOpen}
@@ -1724,7 +1777,7 @@ export default function PricingPage() {
                 if (!open) cancelEditing();
               }}
             >
-              <DialogContent className="max-w-xl">
+              <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Edit model pricing</DialogTitle>
                   <DialogDescription>
@@ -1793,7 +1846,7 @@ export default function PricingPage() {
                             onChange={(e) =>
                               updateEditingPrice('cache_price', e.target.value)
                             }
-                            placeholder="Default = output"
+                            placeholder="1 × input"
                           />
                         </div>
                         <div className="space-y-1.5">
@@ -1808,7 +1861,7 @@ export default function PricingPage() {
                                 e.target.value
                               )
                             }
-                            placeholder="Default = input"
+                            placeholder="1.25 × input"
                           />
                         </div>
                         <div className="space-y-1.5">
