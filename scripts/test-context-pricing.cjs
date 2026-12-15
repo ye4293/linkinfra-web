@@ -54,3 +54,21 @@ test('reject unordered, negative, fractional, or invalid input', () => {
   for (const price of ['-1', 'Infinity', 'garbage'])
     assert.equal(api.contextPayload(model, [tier], price), null);
 });
+
+test('exact Haiku and Qwen tier suggestions use decimal thresholds and absolute factors', () => {
+  const first = api.nextTier('qwen3.7-flash', []);
+  const second = api.nextTier('qwen3.7-flash', [first]);
+  assert.deepEqual(first, { after: 32000, input: 10 / 3, output: 40 / 13 });
+  assert.deepEqual(second, { after: 256000, input: 20 / 3, output: 80 / 13 });
+  assert.deepEqual(api.nextTier('qwen3.7-plus-2026-05-26', []), {
+    after: 256000,
+    input: 3,
+    output: 3
+  });
+  assert.deepEqual(api.nextTier('claude-haiku-5-5', []), {
+    after: 100000,
+    input: 5,
+    output: 5
+  });
+  assert.equal(api.nextTier('claude-haiku-5-5-other', []).input, 1);
+});

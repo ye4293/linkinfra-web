@@ -159,6 +159,13 @@ export default function ModelDetailView({
   const current = detail?.current;
   const period24h = detail?.period_24h;
   const pricing = detail?.pricing;
+  const context = pricing?.context_pricing;
+  const claude = modelName.startsWith('claude-');
+  const longWrite = claude ? context?.write_1h : context?.write_12h;
+  const showWrites =
+    !/^(qwen|gemini-)/i.test(modelName) &&
+    context?.write != null &&
+    longWrite != null;
   const prices = pricing ? modelPrices(pricing, '') : null;
 
   // Prepare chart data
@@ -348,19 +355,19 @@ export default function ModelDetailView({
                             '输入',
                             '输出',
                             '缓存读取',
-                            '写入 30 分钟',
-                            '写入 12 小时'
+                            claude ? '写入 5 分钟' : '写入 30 分钟',
+                            claude ? '写入 1 小时' : '写入 12 小时'
                           ]
                         : [
                             'Input tokens',
                             'Input',
                             'Output',
                             'Read',
-                            '30m write',
-                            '12h write'
+                            claude ? '5m write' : '30m write',
+                            claude ? '1h write' : '12h write'
                           ]
                       )
-                        .slice(0, pricing.context_pricing.write == null ? 4 : 6)
+                        .slice(0, showWrites ? 6 : 4)
                         .map((label) => (
                           <th
                             className="px-3 py-2 font-medium first:text-left"
@@ -392,14 +399,14 @@ export default function ModelDetailView({
                           <td className="px-3">
                             {tokenPrice(input * rates.read)}
                           </td>
-                          {rates.write != null && rates.write_12h != null && (
+                          {showWrites && rates.write != null && (
                             <>
                               {' '}
                               <td className="px-3">
                                 {tokenPrice(input * rates.write)}
                               </td>
                               <td className="px-3">
-                                {tokenPrice(input * rates.write_12h)}
+                                {tokenPrice(input * longWrite)}
                               </td>
                             </>
                           )}{' '}

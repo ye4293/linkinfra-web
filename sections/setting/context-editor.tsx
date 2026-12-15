@@ -14,6 +14,7 @@ import {
 import { useLocale } from '@/components/providers/locale-provider';
 import {
   contextPayload,
+  nextTier,
   type ContextModel,
   type Tier
 } from '@/lib/context-pricing';
@@ -39,9 +40,9 @@ export default function ContextEditor({
       : String(previous.write_12h_ratio * model.input_price)
   );
   const payload = contextPayload(model, tiers, longPrice);
-  const gemini = model.model_name.startsWith('gemini');
+  const claude = model.model_name.startsWith('claude-');
   const showWrites =
-    !gemini &&
+    !/^(gemini-|qwen)/i.test(model.model_name) &&
     (/^gpt-(5\.6-|6)/.test(model.model_name) ||
       model.create_cache_ratio > 0 ||
       previous?.write_12h_ratio != null);
@@ -57,7 +58,11 @@ export default function ContextEditor({
     if (showWrites)
       values.push(
         write * input,
-        (longPrice === '' ? 2 * write : Number(longPrice)) * input
+        (claude
+          ? 1.6 * write
+          : longPrice === ''
+          ? 2 * write
+          : Number(longPrice)) * input
       );
     return values.map(formatPrice).join('  /  ');
   };
@@ -103,7 +108,11 @@ export default function ContextEditor({
               ? '每百万 token · 输入 / 输出 / 读取'
               : 'Per 1M tokens · Input / Output / Read'}
             {showWrites &&
-              (zh
+              (claude
+                ? zh
+                  ? ' / 写入 5 分钟 / 写入 1 小时'
+                  : ' / 5m write / 1h write'
+                : zh
                 ? ' / 写入 30 分钟 / 写入 12 小时'
                 : ' / 30m write / 12h write')}
           </p>
@@ -114,7 +123,7 @@ export default function ContextEditor({
             ? '输入总量含缓存。超过阈值后，整次请求使用该档价格，缓存跟随输入倍率。'
             : 'Total input includes cache. Above the threshold, rates apply to the whole request. Cache scales with input.'}
         </p>
-        {(showWrites || previous?.write_12h_ratio != null) && (
+        {!claude && (showWrites || previous?.write_12h_ratio != null) && (
           <label className="space-y-1 text-sm">
             {zh
               ? '12 小时写入单价（美元 / 百万 token）'
@@ -175,18 +184,7 @@ export default function ContextEditor({
         <Button
           variant="outline"
           onClick={() =>
-            setTiers([
-              ...tiers,
-              {
-                after: tiers.length
-                  ? tiers[tiers.length - 1].after * 2
-                  : gemini
-                  ? 200000
-                  : 272000,
-                input: 2,
-                output: 1.5
-              }
-            ])
+            setTiers([...tiers, nextTier(model.model_name, tiers)])
           }
         >
           {zh ? '添加阶梯' : 'Add tier'}

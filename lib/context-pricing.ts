@@ -39,3 +39,28 @@ export function contextPayload(
   if (!tiers.length && ratio === undefined) return { ...base, remove: true };
   return { ...base, pricing: { tiers, write_12h_ratio: ratio } };
 }
+
+// Use exact IDs so aliases and unrelated models do not inherit provider rates.
+export function nextTier(name: string, tiers: Tier[]): Tier {
+  const last = tiers[tiers.length - 1]?.after ?? 0;
+  const defaults: Record<string, Tier[]> = {
+    'claude-haiku-5-5': [{ after: 100000, input: 5, output: 5 }],
+    'qwen3.7-flash': [
+      { after: 32000, input: 10 / 3, output: 40 / 13 },
+      { after: 256000, input: 20 / 3, output: 80 / 13 }
+    ],
+    'qwen3.7-plus': [{ after: 256000, input: 3, output: 3 }],
+    'qwen3.7-plus-2026-05-26': [{ after: 256000, input: 3, output: 3 }]
+  };
+  const official = Object.hasOwn(defaults, name)
+    ? defaults[name].find((t) => t.after > last)
+    : undefined;
+  if (official) return official;
+  if (/^(claude-|qwen)/i.test(name))
+    return { after: last * 2 || 100000, input: 1, output: 1 };
+  return {
+    after: last * 2 || (name.startsWith('gemini') ? 200000 : 272000),
+    input: 2,
+    output: 1.5
+  };
+}

@@ -1605,7 +1605,7 @@ export default function PricingPage() {
                           {model.price_type === 'ratio' &&
                             model.effective_cache_write_ratio != null &&
                             (model.context_pricing ||
-                              /^(gpt-(?!image|audio|realtime)|o[134](-|$)|gemini-)/i.test(
+                              /^(gpt-(?!image|audio|realtime)|o[134](-|$)|gemini-|claude-|qwen[0-9])/i.test(
                                 model.model_name
                               )) &&
                             model.input_price > 0 && (

@@ -21,6 +21,7 @@ export interface ModelPlazaItem {
     tiers: { after: number; input: number; output: number }[] | null;
     read: number;
     write?: number;
+    write_1h?: number;
     write_12h?: number;
   };
   base_input_price: number;
