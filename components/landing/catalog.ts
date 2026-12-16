@@ -110,12 +110,17 @@ export function formatPrice(value: number | undefined) {
     : '—';
 }
 export async function fetchCatalog(
-  signal: AbortSignal
+  signal: AbortSignal,
+  keyword = ''
 ): Promise<ModelPlazaResponse> {
+  const query = keyword ? `&keyword=${encodeURIComponent(keyword)}` : '';
   const readPage = async (page: number) => {
-    const response = await fetch(`/api/model-plaza?page=${page}&pagesize=100`, {
-      signal
-    });
+    const response = await fetch(
+      `/api/model-plaza?page=${page}&pagesize=100${query}`,
+      {
+        signal
+      }
+    );
     if (!response.ok) throw new Error('Catalog unavailable');
     const result = await response.json();
     if (!result.success || !Array.isArray(result.data?.models))
@@ -201,4 +206,21 @@ export async function fetchCatalog(
       Array.from(new Map(models.map((m) => [modelEntryKey(m), m])).values())
     )
   };
+}
+
+export function groupModels(rows: ModelPlazaItem[]) {
+  const entries = new Map<
+    string,
+    ModelPlazaItem & { providers: Set<string> }
+  >();
+  for (const row of rows) {
+    const entry = entries.get(row.model_name);
+    if (entry) entry.providers.add(row.provider);
+    else
+      entries.set(row.model_name, {
+        ...row,
+        providers: new Set([row.provider])
+      });
+  }
+  return Array.from(entries.values());
 }

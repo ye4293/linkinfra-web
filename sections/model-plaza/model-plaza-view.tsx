@@ -2,6 +2,7 @@
 import { useText } from '@/components/locale-text';
 import { DurationPrice } from '@/components/duration-price';
 import {
+  groupModels,
   modelPrices,
   modelEntryKey,
   modelDetailHref,
@@ -47,7 +48,7 @@ import {
 import type { ModelPlazaItem, GroupConfigItem } from '@/lib/types/model-plaza';
 import type { ModelMetricsMini } from '@/lib/types/model-metrics';
 import StatusBadge from './components/status-badge';
-import ProviderLogo from './components/provider-logo';
+import ProviderLogo, { ModelLogo } from './components/provider-logo';
 import { get } from '@/app/lib/clientFetch';
 
 function formatPrice(price: number): string {
@@ -95,6 +96,26 @@ function CopyButton({ text, title }: { text: string; title: string }) {
   );
 }
 
+function ProviderSummary({
+  model
+}: {
+  model: ReturnType<typeof groupModels>[number];
+}) {
+  const { lang } = useLocale();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+      <ProviderLogo provider={model.provider} />
+      {model.providers.size > 1 && (
+        <span className="text-primary">
+          {lang === 'zh'
+            ? '共' + model.providers.size + ' 家供应商'
+            : model.providers.size + ' providers'}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // --- 模型卡片 ---
 function ModelPriceCard({
   model,
@@ -103,7 +124,7 @@ function ModelPriceCard({
   metrics,
   href
 }: {
-  model: ModelPlazaItem;
+  model: ReturnType<typeof groupModels>[number];
   selectedGroup: string;
   t: Locale;
   metrics?: ModelMetricsMini;
@@ -124,6 +145,7 @@ function ModelPriceCard({
       <div className="flex flex-wrap items-start justify-between gap-y-2 p-5 pb-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
+            <ModelLogo name={model.model_name} provider={model.provider} />
             <h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-6">
               <Link
                 href={href}
@@ -139,7 +161,7 @@ function ModelPriceCard({
             />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <ProviderLogo provider={model.provider} />
+            <ProviderSummary model={model} />
             <Badge
               variant="secondary"
               className="gap-0.5 text-[10px] leading-none"
@@ -359,11 +381,13 @@ export default function ModelPlazaView() {
 
   const filteredModels = useMemo(
     () =>
-      catalogModels.filter(
-        (model) =>
-          (!selectedProvider || model.provider === selectedProvider) &&
-          (!selectedPriceType || model.price_type === selectedPriceType) &&
-          matchesModel(model, keyword)
+      groupModels(
+        catalogModels.filter(
+          (model) =>
+            (!selectedProvider || model.provider === selectedProvider) &&
+            (!selectedPriceType || model.price_type === selectedPriceType) &&
+            matchesModel(model, keyword)
+        )
       ),
     [catalogModels, keyword, selectedProvider, selectedPriceType]
   );
@@ -377,15 +401,18 @@ export default function ModelPlazaView() {
   }, [loading, error, filters.page, page, setFilters]);
 
   const providers = useMemo(() => {
-    const counts = new Map<string, number>();
+    const counts = new Map<string, Set<string>>();
     for (const model of catalogModels) {
       if (!selectedPriceType || model.price_type === selectedPriceType) {
-        counts.set(model.provider, (counts.get(model.provider) || 0) + 1);
+        const names = counts.get(model.provider) ?? new Set<string>();
+        names.add(model.model_name);
+        counts.set(model.provider, names);
       }
     }
-    return Array.from(counts, ([name, count]) => ({ name, count })).sort(
-      (a, b) => a.name.localeCompare(b.name)
-    );
+    return Array.from(counts, ([name, count]) => ({
+      name,
+      count: count.size
+    })).sort((a, b) => a.name.localeCompare(b.name));
   }, [catalogModels, selectedPriceType]);
   const billingOptions = [
     { value: '', label: c('全部模型', 'All models'), icon: Layers3 },
@@ -486,8 +513,10 @@ export default function ModelPlazaView() {
               <span className={s.count}>
                 {loading
                   ? '—'
-                  : catalogModels.filter(
-                      (m) => !value || m.price_type === value
+                  : groupModels(
+                      catalogModels.filter(
+                        (m) => !value || m.price_type === value
+                      )
                     ).length}
               </span>
             </button>
@@ -675,6 +704,10 @@ export default function ModelPlazaView() {
                     >
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
+                          <ModelLogo
+                            name={model.model_name}
+                            provider={model.provider}
+                          />
                           <Link
                             href={detailHref(model)}
                             prefetch={false}
@@ -689,7 +722,7 @@ export default function ModelPlazaView() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <ProviderLogo provider={model.provider} />
+                        <ProviderSummary model={model} />
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {model.price_type === 'duration'

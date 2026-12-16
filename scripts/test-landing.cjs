@@ -369,3 +369,13 @@ test('malformed catalog entries, prices and pagination use the error path', asyn
     );
   }
 });
+
+test('plaza groups providers by exact model name and preserves the displayed offer', () => {
+  const first = { model_name: 'claude-opus', provider: 'claude / ccmax', base_input_price: 2 };
+  const other = { ...first, provider: 'claude / vercel', base_input_price: 4 };
+  const rows = catalog.groupModels([first, other, first, { ...first, model_name: 'claude-opus-mini' }]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual([...rows[0].providers], [first.provider, other.provider]);
+  assert.equal(rows[0].base_input_price, 2);
+  assert.equal(catalog.groupModels([other])[0].base_input_price, 4);
+});

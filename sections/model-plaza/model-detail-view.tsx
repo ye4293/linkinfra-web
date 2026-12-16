@@ -2,6 +2,9 @@
 import { useText } from '@/components/locale-text';
 import {
   modelPrices,
+  fetchCatalog,
+  modelEntryKey,
+  modelDetailHref,
   formatPrice as tokenPrice
 } from '@/components/landing/catalog';
 import { DiscountPrice } from '@/components/discount-price';
@@ -28,7 +31,8 @@ import MetricsChart from './components/metrics-chart';
 import StatusBadge from './components/status-badge';
 import TimeRangeSelector from './components/time-range-selector';
 import ChannelDetailTable from './components/channel-detail-table';
-import ProviderLogo from './components/provider-logo';
+import type { ModelPlazaItem } from '@/lib/types/model-plaza';
+import ProviderLogo, { ModelLogo } from './components/provider-logo';
 
 import type {
   ModelMetricsDetail,
@@ -82,6 +86,23 @@ export default function ModelDetailView({
   const seriesGeneration = useRef(0);
   const metric = (v: number | null | undefined, digits: number, unit = '') =>
     typeof v === 'number' ? `${v.toFixed(digits)}${unit}` : '—';
+
+  const [offers, setOffers] = useState<ModelPlazaItem[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCatalogError(false);
+    fetchCatalog(controller.signal, modelName)
+      .then((data) => {
+        if (!controller.signal.aborted)
+          setOffers(data.models.filter((m) => m.model_name === modelName));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCatalogError(true);
+      });
+    return () => controller.abort();
+  }, [modelName, retry]);
 
   // Fetch detail
   const fetchDetail = useCallback(async () => {
@@ -192,6 +213,10 @@ export default function ModelDetailView({
         </Button>
 
         <div className="flex flex-wrap items-center gap-3">
+          <ModelLogo
+            name={modelName}
+            provider={detail?.provider || modelName}
+          />
           <h1 className="break-all text-2xl font-bold tracking-tight">
             {modelName}
           </h1>
@@ -244,6 +269,60 @@ export default function ModelDetailView({
         </p>
       </div>
 
+      {catalogError && (
+        <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
+          {lang === 'zh' ? '重新加载供应商' : 'Retry loading providers'}
+        </Button>
+      )}
+      {offers.length > 0 && offers[0].model_name === modelName && (
+        <section className="mb-6">
+          <h2 className="mb-3 font-semibold">
+            {t.modelPlaza.provider} ({offers.length})
+          </h2>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {offers.map((m) => {
+              const href = modelDetailHref(m);
+              const active = sourceKey
+                ? sourceKey === m.source_key
+                : !!channelId && channelId === String(m.channel_id);
+              const p = modelPrices(m, '');
+              return (
+                <Link
+                  key={modelEntryKey(m)}
+                  prefetch={false}
+                  scroll={false}
+                  aria-current={active ? 'page' : undefined}
+                  href={
+                    href +
+                    (href.includes('?') ? '&' : '?') +
+                    'returnTo=' +
+                    encodeURIComponent(returnTo)
+                  }
+                  className={`rounded-xl border p-4 transition hover:border-primary ${
+                    active ? 'border-primary bg-primary/5' : 'bg-card'
+                  }`}
+                >
+                  <ProviderLogo provider={m.provider} />
+                  <div className="mt-2 text-sm font-medium tabular-nums">
+                    {m.price_type === 'ratio' ? (
+                      <>
+                        {lang === 'zh' ? '输入' : 'Input'} {tokenPrice(p.input)}
+                        /M · {lang === 'zh' ? '输出' : 'Output'}{' '}
+                        {tokenPrice(p.output)}/M
+                      </>
+                    ) : m.price_type === 'fixed' ? (
+                      tokenPrice(p.fixed) + (lang === 'zh' ? '/次' : '/call')
+                    ) : (
+                      tokenPrice(p.duration) +
+                      (lang === 'zh' ? '/分钟' : '/min')
+                    )}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {loading ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

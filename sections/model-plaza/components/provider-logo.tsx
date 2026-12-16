@@ -1,5 +1,4 @@
 import Image from 'next/image';
-import { Box } from 'lucide-react';
 
 // SVG 源自 @lobehub/icons-static-svg，已复制到 public/providers/
 const logoMap: Record<string, string> = {
@@ -28,14 +27,21 @@ export function ProviderLogoMark({
   size = 14,
   className = ''
 }: ProviderLogoMarkProps) {
-  const src = logoMap[provider];
+  const base = provider.split('/')[0].trim().toLowerCase();
+  const brand =
+    Object.keys(logoMap).find((k) => k.toLowerCase() === base) ??
+    families[base];
+  const src = logoMap[brand];
   const displayName = provider === 'Zhipu' ? 'ZAI' : provider;
   if (!src) {
     return (
-      <Box
-        size={size}
-        className={`shrink-0 text-muted-foreground ${className}`}
-      />
+      <span
+        aria-hidden
+        className={`inline-grid shrink-0 place-items-center rounded bg-primary/10 font-bold text-primary ${className}`}
+        style={{ width: size, height: size, fontSize: size * 0.7 }}
+      >
+        {base.charAt(0).toUpperCase()}
+      </span>
     );
   }
   return (
@@ -75,5 +81,47 @@ export default function ProviderLogo({
         </span>
       )}
     </span>
+  );
+}
+
+const families: Record<string, string> = {
+  claude: 'Anthropic',
+  gpt: 'OpenAI',
+  o1: 'OpenAI',
+  o3: 'OpenAI',
+  o4: 'OpenAI',
+  'text-embedding': 'OpenAI',
+  tts: 'OpenAI',
+  whisper: 'OpenAI',
+  dall: 'OpenAI',
+  sora: 'OpenAI',
+  glm: 'Zhipu',
+  chatglm: 'Zhipu',
+  gemini: 'Google',
+  imagen: 'Google',
+  veo: 'Google',
+  qwen: 'Alibaba',
+  deepseek: 'DeepSeek',
+  grok: 'xAI',
+  llama: 'Meta',
+  kimi: 'Moonshot',
+  mistral: 'Mistral'
+};
+
+export function ModelLogo({
+  name,
+  provider
+}: {
+  name: string;
+  provider: string;
+}) {
+  const id = name.toLowerCase().split('/').pop() || name;
+  const family = Object.keys(families).find((k) => id.startsWith(k));
+  return (
+    <ProviderLogoMark
+      provider={family ? families[family] : provider}
+      size={22}
+      className="mr-1 dark:rounded dark:bg-white"
+    />
   );
 }
