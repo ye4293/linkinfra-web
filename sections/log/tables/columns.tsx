@@ -20,7 +20,38 @@ import {
   LogTokenBreakdown
 } from '@/lib/log-tokens';
 import { ColumnDef } from '@tanstack/react-table';
-import { CopyableCell } from '@/components/ui/copyable-cell';
+import { ModelLogo } from '@/sections/model-plaza/components/provider-logo';
+import { Copy as CopyIcon } from 'lucide-react';
+function CopyableCell({
+  value,
+  label,
+  children,
+  className
+}: {
+  value: string | number;
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const { copyToClipboard } = useCopyToClipboard();
+  return (
+    <div
+      className={
+        'group/copy relative inline-flex items-center ' + (className ?? '')
+      }
+    >
+      {children}
+      <button
+        type="button"
+        aria-label={'Copy ' + label}
+        className="absolute right-0 rounded bg-background p-1 opacity-0 shadow-sm hover:text-primary focus:opacity-100 group-hover/copy:opacity-100"
+        onClick={() => copyToClipboard(String(value), label)}
+      >
+        <CopyIcon size={12} />
+      </button>
+    </div>
+  );
+}
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { useLocale } from '@/components/providers/locale-provider';
 import type { Locale } from '@/locales';
@@ -347,9 +378,6 @@ const UNKNOWN_LOG_TYPE: { label: LogRowLabel; className: string } = {
   label: 'typeUnknown',
   className: 'text-muted-foreground'
 };
-// 后端只在消耗日志上记录 is_stream，其他类型的 false 不代表非流式
-const LOG_TYPE_CONSUME = 2;
-
 const processQuota = (quota: number) => {
   // 将quota除以500000，并保留小数点后六位
   const processedQuota = (quota / 500000).toFixed(6);
@@ -555,30 +583,32 @@ const TokensCell = ({ log }: { log: LogStat }) => {
 };
 
 // 时间下面带类型标签，类型不再单独占一列
-const TimeCell = ({ log }: { log: LogStat }) => {
+export function LogType({ log }: { log: LogStat }) {
   const { t } = useLocale();
+  const type = LOG_TYPES[log.type] || UNKNOWN_LOG_TYPE;
+  return (
+    <span className={`text-xs font-medium ${type.className}`}>
+      {t.logRow[type.label]}
+    </span>
+  );
+}
+const TimeCell = ({ log }: { log: LogStat }) => {
   const formattedTime = dayjs(Number(log.created_at) * 1000).format(
     'YYYY-MM-DD HH:mm:ss'
   );
-  const type = LOG_TYPES[log.type] || UNKNOWN_LOG_TYPE;
+
   return (
     <div className="flex flex-col items-start gap-0.5 text-left">
       <CopyableCell value={formattedTime} label="Time">
         {formattedTime}
       </CopyableCell>
-      <span className={`text-xs font-medium ${type.className}`}>
-        {t.logRow[type.label]}
-      </span>
+      <LogType log={log} />
     </div>
   );
 };
 
-const PILL =
-  'inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ring-1 ring-inset';
-
 const formatSeconds = (seconds: number) => `${parseFloat(seconds.toFixed(2))}s`;
 
-// 第一行是耗时和生成速度，颜色档位沿用原来的两列；第二行是流式标记和首字延迟
 const TimingCell = ({ log }: { log: LogStat }) => {
   const { t } = useLocale();
   const lr = t.logRow;
@@ -597,39 +627,29 @@ const TimingCell = ({ log }: { log: LogStat }) => {
   }
 
   const formattedSpeed = formatTokenSpeed(log);
-  let streamLabel = '';
-  if (isStream) {
-    streamLabel =
-      firstToken > 0
-        ? `${lr.stream} · ${lr.firstToken} ${firstToken.toFixed(2)}s`
-        : lr.stream;
-  } else if (log.type === LOG_TYPE_CONSUME) {
-    streamLabel = lr.nonStream;
-  }
-
   return (
-    <div className="inline-flex flex-col items-start gap-1 text-left">
-      <div className="flex items-center gap-1.5">
-        <span className={`${PILL} ${getDurationTier(duration)}`}>
-          {formatSeconds(duration)}
-        </span>
-        {speedValue > 0 && (
-          <CopyableCell
-            value={formattedSpeed}
-            label="Token generation speed"
-            className="inline-flex"
-          >
-            <span className={`${PILL} ${getSpeedTier(speedValue)}`}>
-              {formattedSpeed}
-            </span>
-          </CopyableCell>
+    <div className="space-y-1 text-left tabular-nums">
+      <div className="flex items-center gap-2 font-medium">
+        {duration > 0 ? formatSeconds(duration) : '—'}
+        {isStream && (
+          <span className="rounded border border-primary/20 bg-primary/5 px-1 text-[10px] text-primary">
+            {lr.stream}
+          </span>
         )}
       </div>
-      {streamLabel && (
-        <div className="text-xs tabular-nums text-muted-foreground">
-          {streamLabel}
-        </div>
-      )}
+      <div className="flex gap-2 text-xs text-muted-foreground">
+        {firstToken > 0 && (
+          <span
+            title={lr.firstToken}
+            className={
+              firstToken >= 2 ? 'text-amber-700 dark:text-amber-400' : ''
+            }
+          >
+            TTFT {firstToken.toFixed(2)}s
+          </span>
+        )}
+        {speedValue > 0 && <span>{formattedSpeed}</span>}
+      </div>
     </div>
   );
 };
@@ -659,7 +679,7 @@ export const columns: ColumnDef<LogStat>[] = [
   },
   {
     accessorKey: 'created_at',
-    size: 180,
+    size: 164,
     minSize: 160,
     header: () => <div className="text-center">Time</div>,
     cell: ({ row }) => <TimeCell log={row.original} />,
@@ -669,7 +689,7 @@ export const columns: ColumnDef<LogStat>[] = [
   {
     id: 'channel',
     accessorKey: 'channel',
-    size: 100,
+    size: 76,
     minSize: 80,
     header: () => <div className="text-center">Channel</div>,
     cell: ({ row }) => {
@@ -720,8 +740,8 @@ export const columns: ColumnDef<LogStat>[] = [
   },
   {
     accessorKey: 'model_name',
-    size: 320,
-    minSize: 280,
+    size: 205,
+    minSize: 160,
     header: () => <div className="text-center">Model</div>,
     cell: ({ row }) => {
       const modelName = row.getValue('model_name') as string;
@@ -738,6 +758,10 @@ export const columns: ColumnDef<LogStat>[] = [
                   <TooltipTrigger asChild>
                     <span className="inline-flex items-center gap-1">
                       <Badge variant="outline">
+                        <ModelLogo
+                          name={modelName}
+                          provider={row.original.source || modelName}
+                        />
                         {truncateStr(modelName, 25)}
                       </Badge>
                       <span className="text-muted-foreground">→</span>
@@ -776,7 +800,13 @@ export const columns: ColumnDef<LogStat>[] = [
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="outline">{truncateStr(modelName, 40)}</Badge>
+                  <Badge variant="outline">
+                    <ModelLogo
+                      name={modelName}
+                      provider={row.original.source || modelName}
+                    />
+                    {truncateStr(modelName, 40)}
+                  </Badge>
                 </TooltipTrigger>
                 <TooltipContent>
                   <p>{modelName}</p>
@@ -793,7 +823,7 @@ export const columns: ColumnDef<LogStat>[] = [
   {
     id: 'source',
     accessorKey: 'source',
-    size: 140,
+    size: 156,
     minSize: 110,
     header: () => <div className="text-center">Source</div>,
     cell: ({ row }) => {
@@ -828,20 +858,20 @@ export const columns: ColumnDef<LogStat>[] = [
   {
     id: 'retry',
     accessorKey: 'other',
-    header: () => <div className="w-20 text-center">Retries</div>,
-    size: 100,
+    header: () => <div className="text-center">Retries</div>,
+    size: 76,
     cell: ({ row }) => {
       const parsed = parseRetrySequence(row.original);
       const history = parseRetryHistory(row.original);
 
       if (!parsed && !history) {
-        return <div className="w-20 text-center text-muted-foreground">-</div>;
+        return <div className="text-center text-muted-foreground">-</div>;
       }
 
       const attemptCount = history?.length ?? parsed!.channelIds.length;
       // 单次成功（attemptCount===1）不视为重试，直接显示 "-"
       if (attemptCount <= 1) {
-        return <div className="w-20 text-center text-muted-foreground">-</div>;
+        return <div className="text-center text-muted-foreground">-</div>;
       }
 
       // 最终结果：优先看 history 最后一条的 status，否则用 row.type==2 (Consume) 推断成功
@@ -859,7 +889,7 @@ export const columns: ColumnDef<LogStat>[] = [
         : 'bg-rose-50 text-rose-700 ring-rose-500/30 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-500/30 dark:hover:bg-rose-500/20';
 
       return (
-        <div className="w-20 text-center">
+        <div className="text-center">
           <Popover>
             <PopoverTrigger asChild>
               <button
@@ -987,14 +1017,7 @@ export const columns: ColumnDef<LogStat>[] = [
   },
   {
     accessorKey: 'duration',
-    header: () => (
-      <div className="text-left">
-        Timing{' '}
-        <span className="text-xs font-normal text-muted-foreground">
-          Duration / Speed
-        </span>
-      </div>
-    ),
+    header: () => <div className="text-left">Timing</div>,
     cell: ({ row }) => <TimingCell log={row.original} />,
     enableHiding: true
   },
@@ -1053,36 +1076,6 @@ export const columns: ColumnDef<LogStat>[] = [
                 </TooltipTrigger>
                 <TooltipContent>
                   <p className="font-mono">{xResponseId}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </CopyableCell>
-        </div>
-      );
-    },
-    enableHiding: true
-  },
-  {
-    id: 'content',
-    accessorKey: 'content',
-    size: 300,
-    minSize: 250,
-    header: () => <div className="text-left">Details</div>,
-    cell: ({ row }) => {
-      const content = row.getValue('content') as string;
-      const truncatedContent =
-        content.length > 50 ? `${content.substring(0, 50)}...` : content;
-
-      return (
-        <div className="text-left">
-          <CopyableCell value={content} label="Details">
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span>{truncatedContent}</span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>{content}</p>
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>

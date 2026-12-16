@@ -53,11 +53,13 @@ interface DataTableProps<TData, TValue> {
   setCurrentPage?: (page: number) => void;
   setPageSize?: (size: number) => void;
   pageSizeOptions?: number[];
+  toolbarLabel?: React.ReactNode;
   showColumnToggle?: boolean;
   initialColumnVisibility?: VisibilityState;
   minWidth?: string; // 添加 minWidth 属性
   scrollMode?: 'table' | 'page';
   // 展开行功能
+  onRowOpen?: (data: TData) => void;
   renderExpandedRow?: (row: Row<TData>) => React.ReactNode;
   expandAllByDefault?: boolean;
 }
@@ -73,10 +75,12 @@ export function DataTable<TData, TValue>({
   setCurrentPage: externalSetCurrentPage,
   setPageSize: externalSetPageSize,
   pageSizeOptions = [10, 50, 100, 500],
+  toolbarLabel,
   showColumnToggle = false,
   initialColumnVisibility,
   minWidth = '100%', // 默认为 100%
   scrollMode = 'table',
+  onRowOpen,
   renderExpandedRow,
   expandAllByDefault = false
 }: DataTableProps<TData, TValue>) {
@@ -184,9 +188,11 @@ export function DataTable<TData, TValue>({
     <div className="w-full space-y-4">
       {showColumnToggle && (
         <div className="flex items-center justify-between">
-          <div className="text-xs text-muted-foreground sm:hidden">
-            💡 Scroll left/right to see more columns
-          </div>
+          {toolbarLabel ?? (
+            <div className="text-xs text-muted-foreground sm:hidden">
+              💡 Scroll left/right to see more columns
+            </div>
+          )}
           <DataTableViewOptions table={table} />
         </div>
       )}
@@ -206,7 +212,9 @@ export function DataTable<TData, TValue>({
           style={{
             tableLayout: 'auto', // 改为 auto，让列宽自适应内容
             minWidth:
-              minWidth === '100%' && columns.length > 5 ? '1200px' : minWidth // 如果列多，给一个最小宽度
+              !onRowOpen && minWidth === '100%' && columns.length > 5
+                ? '1200px'
+                : minWidth // 如果列多，给一个最小宽度
           }}
         >
           <TableHeader className="sticky top-0 z-10 bg-secondary">
@@ -244,10 +252,37 @@ export function DataTable<TData, TValue>({
                   <TableRow
                     data-state={row.getIsSelected() && tr('selected')}
                     className={`touch-manipulation border-b border-border/50 last:border-0 hover:bg-muted/50 ${
-                      enableExpanding ? 'cursor-pointer' : ''
+                      enableExpanding || onRowOpen ? 'cursor-pointer' : ''
                     }`}
+                    tabIndex={onRowOpen ? 0 : undefined}
+                    onKeyDown={
+                      onRowOpen
+                        ? (e) => {
+                            if (
+                              e.target === e.currentTarget &&
+                              (e.key === 'Enter' || e.key === ' ')
+                            ) {
+                              e.preventDefault();
+                              onRowOpen(row.original);
+                            }
+                          }
+                        : undefined
+                    }
                     onClick={
-                      enableExpanding ? () => row.toggleExpanded() : undefined
+                      onRowOpen
+                        ? (e) => {
+                            if (
+                              e.currentTarget.contains(e.target as Node) &&
+                              !(e.target as Element).closest(
+                                'button,a,input,[role=checkbox]'
+                              ) &&
+                              !window.getSelection()?.toString()
+                            )
+                              onRowOpen(row.original);
+                          }
+                        : enableExpanding
+                        ? () => row.toggleExpanded()
+                        : undefined
                     }
                   >
                     {/* 展开/折叠按钮 */}
