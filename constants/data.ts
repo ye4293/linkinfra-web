@@ -185,6 +185,13 @@ export const navItems: NavItem[] = [
     label: 'statistics',
     roles: [1, 10, 100]
   },
+  {
+    title: 'Audit log',
+    href: '/dashboard/audit',
+    icon: 'audit',
+    label: 'audit',
+    roles: [10, 100]
+  },
   // {
   //   title: 'File',
   //   href: '/dashboard/file',
