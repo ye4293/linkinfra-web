@@ -39,7 +39,8 @@ import {
   FlaskConical,
   Palette,
   Activity,
-  Users
+  Users,
+  ScrollText
 } from 'lucide-react';
 
 export type Icon = LucideIcon;
@@ -116,6 +117,7 @@ export const Icons = {
   setting: Settings,
   file: File,
   chart: BarChart3,
+  audit: ScrollText,
   playground: FlaskConical,
   store: Store,
   team: Users

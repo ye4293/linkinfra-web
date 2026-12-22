@@ -23,6 +23,9 @@ export const searchParams = {
   type: parseAsString,
   start_timestamp: parseAsString,
   end_timestamp: parseAsString,
+  // 审计日志：操作、结果
+  action: parseAsString,
+  success: parseAsString,
   // 团队页面：按成员筛选（成员账号的 id）
   member: parseAsString
 };
