@@ -29,8 +29,10 @@ export class ApiHandler {
     if (!session?.user?.accessToken) return {};
     const headers = consoleHeaders(session);
     if (
-      method === 'POST' &&
-      this.endpoint === '/api/user/personal-access-tokens' &&
+      ((method === 'POST' &&
+        this.endpoint === '/api/user/personal-access-tokens') ||
+        (method === 'PUT' &&
+          this.endpoint === '/api/user/personal-access-tokens/:id')) &&
       session.user.loginProof
     ) {
       headers['X-Login-Proof'] = session.user.loginProof;

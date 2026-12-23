@@ -427,9 +427,10 @@ test('password, GitHub and Google sign-in pause before issuing a session and use
   }
 });
 
-test('personal token creation uses only the server-side proof, scoped to POST', async () => {
+test('only personal token creation and permission edits forward the server proof', async () => {
   for (const endpoint of [
     '/api/user/personal-access-tokens',
+    '/api/user/personal-access-tokens/:id',
     '/api/user/self'
   ]) {
     const { ApiHandler } = load(
@@ -448,16 +449,21 @@ test('personal token creation uses only the server-side proof, scoped to POST', 
       async (url, { method, headers }) => {
         assert.equal(
           headers.get('X-Login-Proof'),
-          endpoint.endsWith('personal-access-tokens') && method === 'POST'
+          (endpoint.endsWith('personal-access-tokens') && method === 'POST') ||
+            (endpoint.endsWith('personal-access-tokens/:id') &&
+              method === 'PUT')
             ? 'private-proof'
             : null
         );
         return Response.json({ success: true });
       }
     );
-    const handler = new ApiHandler({ endpoint });
-    for (const method of ['get', 'post']) {
-      const request = new NextRequest(site + endpoint, {
+    const handler = new ApiHandler({
+      endpoint,
+      useParams: endpoint.endsWith(':id')
+    });
+    for (const method of ['get', 'post', 'put', 'delete']) {
+      const request = new NextRequest(site + endpoint.replace(':id', '7'), {
         headers: { ...origin, 'X-Login-Proof': 'client-value' },
         method: method.toUpperCase()
       });
@@ -525,5 +531,92 @@ test('media lists distinguish empty results from failed upstream requests', asyn
     async () => Response.json({ success: true, data: { list: {}, total: 0 } })
   ]) {
     assert.equal(await mediaLogs(10, fetcher)('video'), null);
+  }
+});
+
+test('permission updates and revocation proxy only a positive token ID', async () => {
+  const calls = [];
+  const route = load('app/api/user/personal-access-tokens/[id]/route.ts', {
+    '@/app/lib/api-handler': {
+      ApiHandler: class {
+        put() {
+          calls.push('PUT');
+          return new Response();
+        }
+        delete() {
+          calls.push('DELETE');
+          return new Response();
+        }
+      }
+    }
+  });
+  for (const method of ['PUT', 'DELETE']) {
+    for (const id of ['0', '-1', '1e2', 'me', '../token', '7']) {
+      const request = new NextRequest(
+        site + '/api/user/personal-access-tokens/' + id,
+        { method }
+      );
+      assert.equal(
+        (await route[method](request, { params: { id } })).status,
+        id === '7' ? 200 : 400
+      );
+    }
+  }
+  assert.deepEqual(calls, ['PUT', 'DELETE']);
+});
+
+test('token templates and custom grants follow current role and known permissions', () => {
+  const {
+    allowedTemplates,
+    grantFor,
+    canGrant,
+    highImpact,
+    scopeLabels,
+    scopeSections
+  } = load('lib/personal-token.ts');
+  const personal = ['profile:read', 'personal:read'];
+  const monitor = ['profile:read', 'channels:read', 'logs:read', 'stats:read'];
+  const templates = {
+    personal,
+    monitor,
+    management: ['channels:configure', 'channels:delete'],
+    operations: ['channels:operate', 'unknown']
+  };
+  const member = { available_scopes: personal, templates };
+  const admin = {
+    available_scopes: [...Object.keys(scopeLabels), 'unknown'],
+    templates
+  };
+  assert.deepEqual(allowedTemplates(member), ['personal', 'custom']);
+  assert.deepEqual(allowedTemplates(admin), [
+    'personal',
+    'monitor',
+    'management',
+    'custom'
+  ]);
+  assert.deepEqual(grantFor(admin, { scopes: null }), {
+    template: 'personal',
+    scopes: personal
+  });
+  assert.equal(
+    grantFor(admin, { scopes: monitor.slice().reverse() }).template,
+    'monitor'
+  );
+  assert.equal(grantFor(member, { scopes: monitor }).template, 'custom');
+  assert.equal(canGrant(member, monitor), false);
+  assert.equal(canGrant(admin, []), false);
+  assert.equal(canGrant(admin, [...monitor, monitor[0]]), false);
+  assert.equal(canGrant(admin, ['unknown']), false);
+  assert.equal(canGrant(admin, monitor), true);
+  assert.ok(templates.management.every(highImpact));
+  assert.ok(!monitor.some(highImpact));
+  for (const scope of Object.keys(scopeLabels)) {
+    assert.equal(
+      scopeSections.filter(({ resources }) =>
+        resources.includes(scope.split(':')[0])
+      ).length,
+      1
+    );
+    assert.ok(scopeLabels[scope].every(Boolean));
   }
 });

@@ -7,7 +7,7 @@ const handler = new ApiHandler({
   noStore: true
 });
 
-export async function DELETE(
+async function handle(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
@@ -17,5 +17,10 @@ export async function DELETE(
       { status: 400 }
     );
   }
-  return handler.delete(request);
+  return request.method === 'PUT'
+    ? handler.put(request)
+    : handler.delete(request);
 }
+
+export const PUT = handle;
+export const DELETE = handle;
