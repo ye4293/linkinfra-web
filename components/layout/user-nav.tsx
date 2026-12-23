@@ -84,13 +84,11 @@ export function UserNav() {
           </DropdownMenuItem>
           {!isMember && (
             <DropdownMenuItem asChild>
-              <Link href="/dashboard/topup">{t.userMenu.billing}</Link>
+              <Link href="/dashboard/topup">{tr('Top up')}</Link>
             </DropdownMenuItem>
           )}
           <DropdownMenuItem asChild>
-            <Link href="/dashboard/setting/updateUser">
-              {t.userMenu.settings}
-            </Link>
+            <Link href="/dashboard/access-tokens">{tr('Access tokens')}</Link>
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

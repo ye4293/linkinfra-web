@@ -1,5 +1,4 @@
-import { NavItem } from '@/types';
-// import { RoleValue } from "@/enums";
+import type { NavItem } from '@/types';
 
 export type User = {
   id: number;
@@ -103,157 +102,196 @@ export type Product = {
   updated_at: string;
 };
 
-export const navItems: NavItem[] = [
+export type ConsoleLink = Required<
+  Pick<NavItem, 'href' | 'title' | 'icon' | 'roles'>
+> &
+  Pick<NavItem, 'mainAccountOnly' | 'requiresTeam'>;
+
+export type NavGroup = { title: string; items: ConsoleLink[] };
+
+const allRoles = [1, 10, 100];
+const admins = [10, 100];
+const root = [100];
+
+export const navItems: NavGroup[] = [
   {
-    title: 'Dashboard',
-    href: '/dashboard',
-    icon: 'dashboard',
-    label: 'Dashboard',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Playground',
-    href: '/dashboard/playground',
-    icon: 'playground',
-    label: 'playground',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Channel',
-    href: '/dashboard/channel',
-    icon: 'channel',
-    label: 'channel',
-    roles: [10, 100]
-  },
-  {
-    title: 'User',
-    href: '/dashboard/user',
-    icon: 'user',
-    label: 'user',
-    roles: [10, 100]
-  },
-  {
-    title: 'Billing',
-    href: '/dashboard/topup',
-    icon: 'billing',
-    label: 'topup',
-    roles: [1, 10, 100],
-    // 成员账号的余额只来自主账号的划拨，不能充值、兑换、邀请
-    mainAccountOnly: true
-  },
-  {
-    title: 'Team',
-    href: '/dashboard/team',
-    icon: 'team',
-    label: 'team',
-    roles: [1, 10, 100],
-    mainAccountOnly: true,
-    requiresTeam: true
-  },
-  {
-    title: 'Keys',
-    href: '/dashboard/token',
-    icon: 'key',
-    label: 'token',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Usage',
-    href: '/dashboard/log',
-    icon: 'usage',
-    label: 'log',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Images',
-    href: '/dashboard/image',
-    icon: 'images',
-    label: 'image',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Videos',
-    href: '/dashboard/video',
-    icon: 'video',
-    label: 'video',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Statistics',
-    href: '/dashboard/statistics',
-    icon: 'chart',
-    label: 'statistics',
-    roles: [1, 10, 100]
-  },
-  {
-    title: 'Audit log',
-    href: '/dashboard/audit',
-    icon: 'audit',
-    label: 'audit',
-    roles: [10, 100]
-  },
-  // {
-  //   title: 'File',
-  //   href: '/dashboard/file',
-  //   icon: 'file',
-  //   label: 'file',
-  //   roles: [10, 100]
-  // },
-  {
-    title: 'Setting',
-    icon: 'setting',
-    label: 'setting',
-    roles: [1, 10, 100],
-    children: [
+    title: 'Overview',
+    items: [
       {
-        title: 'Personal settings',
-        href: '/dashboard/setting/updateUser',
-        icon: 'user',
-        label: 'personal-setting',
-        roles: [1, 10, 100]
+        title: 'Dashboard',
+        href: '/dashboard',
+        icon: 'dashboard',
+        roles: allRoles
       },
+      {
+        title: 'Usage',
+        href: '/dashboard/log',
+        icon: 'usage',
+        roles: allRoles
+      },
+      {
+        title: 'Statistics',
+        href: '/dashboard/statistics',
+        icon: 'chart',
+        roles: allRoles
+      }
+    ]
+  },
+  {
+    title: 'Build',
+    items: [
+      {
+        title: 'Playground',
+        href: '/dashboard/playground',
+        icon: 'playground',
+        roles: allRoles
+      },
+      { title: 'Keys', href: '/dashboard/token', icon: 'key', roles: allRoles },
+      {
+        title: 'Access tokens',
+        href: '/dashboard/access-tokens',
+        icon: 'accessToken',
+        roles: allRoles
+      },
+      {
+        title: 'Images',
+        href: '/dashboard/image',
+        icon: 'images',
+        roles: allRoles
+      },
+      {
+        title: 'Videos',
+        href: '/dashboard/video',
+        icon: 'video',
+        roles: allRoles
+      }
+    ]
+  },
+  {
+    title: 'Finance',
+    items: [
+      {
+        title: 'Top up',
+        href: '/dashboard/topup',
+        icon: 'wallet',
+        roles: allRoles,
+        mainAccountOnly: true
+      },
+      {
+        title: 'Orders & receipts',
+        href: '/dashboard/orders',
+        icon: 'receipt',
+        roles: allRoles,
+        mainAccountOnly: true
+      },
+      {
+        title: 'Referrals',
+        href: '/dashboard/referrals',
+        icon: 'gift',
+        roles: allRoles,
+        mainAccountOnly: true
+      }
+    ]
+  },
+  {
+    title: 'Account',
+    items: [
+      {
+        title: 'Team',
+        href: '/dashboard/team',
+        icon: 'team',
+        roles: allRoles,
+        mainAccountOnly: true,
+        requiresTeam: true
+      },
+      {
+        title: 'Profile',
+        href: '/dashboard/profile',
+        icon: 'user',
+        roles: allRoles
+      },
+      {
+        title: 'Security',
+        href: '/dashboard/security',
+        icon: 'shield',
+        roles: allRoles
+      }
+    ]
+  },
+  {
+    title: 'Administration',
+    items: [
+      {
+        title: 'Channel',
+        href: '/dashboard/channel',
+        icon: 'channel',
+        roles: admins
+      },
+      {
+        title: 'User',
+        href: '/dashboard/user',
+        icon: 'accounts',
+        roles: admins
+      },
+      {
+        title: 'Audit log',
+        href: '/dashboard/audit',
+        icon: 'audit',
+        roles: admins
+      }
+    ]
+  },
+  {
+    title: 'Settings',
+    items: [
       {
         title: 'System settings',
         href: '/dashboard/setting',
         icon: 'setting',
-        label: 'system-setting',
-        roles: [100]
+        roles: root
       },
       {
         title: 'Payment settings',
         href: '/dashboard/setting/payment',
         icon: 'billing',
-        label: 'payment-setting',
-        roles: [100]
+        roles: root
       },
       {
         title: 'Groups & model pricing',
         href: '/dashboard/setting/pricing',
-        icon: 'billing',
-        label: 'pricing-setting',
-        roles: [100]
+        icon: 'pricing',
+        roles: root
       },
       {
         title: 'Discount settings',
         href: '/dashboard/setting/discount',
-        icon: 'billing',
-        label: 'discount-setting',
-        roles: [100]
+        icon: 'discount',
+        roles: root
       },
       {
         title: 'Model settings',
         href: '/dashboard/setting/model',
-        icon: 'channel',
-        label: 'model-setting',
-        roles: [100]
+        icon: 'model',
+        roles: root
       }
     ]
+  },
+  {
+    title: 'Support',
+    items: [
+      {
+        title: 'Getting started',
+        href: '/getting-started',
+        icon: 'guide',
+        roles: allRoles
+      },
+      { title: 'API docs', href: '/docs', icon: 'docs', roles: allRoles }
+    ]
   }
-  // {
-  //   title: 'Kanban',
-  //   href: '/dashboard/kanban',
-  //   icon: 'kanban',
-  //   label: 'kanban',
-  //   roles: [10, 100]
-  // }
 ];
+
+export function isCurrentLink(path: string, href: string) {
+  if (href === '/dashboard' || href === '/dashboard/setting')
+    return path === href;
+  return path === href || path.startsWith(href + '/');
+}

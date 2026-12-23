@@ -168,6 +168,65 @@ test('before the profile is read the team entry follows the hint, afterwards the
     );
 });
 
+const { navItems, isCurrentLink } = load('constants/data.ts');
+
+test('console links have a real destination and a unique selected item', () => {
+  const links = navItems.flatMap((group) => group.items);
+  const active = (path) =>
+    links
+      .filter((item) => isCurrentLink(path, item.href))
+      .map((item) => item.href);
+  for (const { href } of links) {
+    const route = href === '/docs' ? '/docs/[[...slug]]' : href;
+    assert.ok(
+      fs.existsSync(path.join(__dirname, '../app', route, 'page.tsx')),
+      href
+    );
+    assert.deepEqual(active(href), [href]);
+  }
+  assert.deepEqual(active('/dashboard/team/transfers'), ['/dashboard/team']);
+  assert.deepEqual(active('/dashboard/token/create'), ['/dashboard/token']);
+  assert.deepEqual(active('/dashboard/user/42'), ['/dashboard/user']);
+  assert.deepEqual(active('/dashboard/user-extra'), []);
+});
+
+test('finance, team, administration and settings follow the account permissions', () => {
+  const visible = (role, isMember, canManageTeam) =>
+    navItems.flatMap((group) =>
+      team
+        .visibleNavItems(group.items, { role, isMember, canManageTeam })
+        .map((item) => item.href)
+    );
+  const owner = visible(1, false, true);
+  const member = visible(1, true, true);
+  const plain = visible(1, false, false);
+  for (const page of ['topup', 'orders', 'referrals']) {
+    const href = '/dashboard/' + page;
+    assert.ok(owner.includes(href) && plain.includes(href));
+    assert.ok(!member.includes(href));
+  }
+  assert.ok(owner.includes('/dashboard/team'));
+  assert.ok(
+    !member.includes('/dashboard/team') && !plain.includes('/dashboard/team')
+  );
+  for (const href of [
+    '/dashboard/profile',
+    '/dashboard/access-tokens',
+    '/dashboard/security'
+  ]) {
+    assert.ok(member.includes(href) && owner.includes(href));
+  }
+  assert.ok(!owner.includes('/dashboard/audit'));
+  assert.ok(visible(10, false, false).includes('/dashboard/audit'));
+  assert.ok(
+    !visible(10, false, false).some((href) =>
+      href.startsWith('/dashboard/setting')
+    )
+  );
+  assert.ok(visible(100, false, false).includes('/dashboard/setting/pricing'));
+  assert.deepEqual(visible(undefined, false, true), []);
+});
+
 test('the sidebar hides Billing and Team from members and Team from accounts without one', () => {
   const items = [
     { title: 'Dashboard', roles: [1, 10, 100] },

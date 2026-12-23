@@ -14,9 +14,9 @@ const steps = [
   {
     title: 'Check your balance',
     description:
-      'Open Billing to check your available balance and top up if needed. A key spending limit does not add credit to your account.',
+      'Check your balance and top up if needed. A key spending limit does not add credit to your account.',
     href: '/dashboard/topup',
-    action: 'Open Billing'
+    action: 'Top up'
   },
   {
     title: 'Create an API key',

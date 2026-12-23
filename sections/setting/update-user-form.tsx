@@ -29,11 +29,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import {
   ActionVerification,
-  useActionVerification,
-  LogoutEverywhere,
-  SecuritySettingsLink
+  useActionVerification
 } from '@/components/mfa-gate';
-import { SystemTokenCard } from '@/sections/profile/system-token-card';
 
 const formSchema = z
   .object({
@@ -125,30 +122,11 @@ export default function UpdateUserForm() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
-        <Card className="rounded-xl border bg-card">
-          <CardHeader className="pb-3">
-            <div className="flex items-start gap-3">
-              <Skeleton className="h-10 w-10 rounded-lg" />
-              <div className="flex-1">
-                <Skeleton className="h-5 w-24" />
-                <Skeleton className="mt-2 h-4 w-64" />
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <Skeleton className="h-9 w-full" />
-            <div className="mt-2 flex gap-2">
-              <Skeleton className="h-8 w-16" />
-              <Skeleton className="h-8 w-24" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-xl border bg-card">
+      <section aria-busy="true" aria-label={tr('Profile')}>
+        <Card className="rounded-2xl shadow-sm">
           <CardHeader className="pb-4">
             <Skeleton className="h-6 w-32" />
-            <Skeleton className="mt-2 h-4 w-48" />
+            <Skeleton className="mt-2 h-4 w-48 max-w-full" />
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid gap-6 sm:grid-cols-2">
@@ -177,7 +155,7 @@ export default function UpdateUserForm() {
             </div>
           </CardContent>
         </Card>
-      </div>
+      </section>
     );
   }
 
@@ -216,7 +194,6 @@ export default function UpdateUserForm() {
           await signOut({ callbackUrl: '/sign-in' });
           return;
         }
-        router.push('/dashboard/profile');
         router.refresh();
         toast.success(zh ? '个人资料已保存。' : 'Profile updated.');
       } else {
@@ -229,9 +206,8 @@ export default function UpdateUserForm() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
-      <SecuritySettingsLink />
-      <Card className="rounded-xl border bg-card">
+    <section aria-label={tr('Profile')}>
+      <Card className="rounded-2xl shadow-sm">
         <CardHeader className="pb-4">
           <CardTitle className="text-lg font-semibold">
             {zh ? '个人资料' : 'Profile'}
@@ -419,8 +395,6 @@ export default function UpdateUserForm() {
           </Form>
         </CardContent>
       </Card>
-      <SystemTokenCard />
-      <LogoutEverywhere />
-    </div>
+    </section>
   );
 }

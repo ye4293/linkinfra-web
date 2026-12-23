@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import React, { useEffect, useState } from 'react';
+import { Card } from '@/components/ui/card';
+import { useText } from '@/components/locale-text';
+import { cn } from '@/lib/utils';
 import {
   Table,
   TableBody,
@@ -12,19 +14,20 @@ import {
 } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
 import {
   Search,
   ChevronLeft,
   ChevronRight,
   Loader2,
-  RotateCcw
+  RotateCcw,
+  ReceiptText,
+  ArrowUpRight,
+  X
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 interface TopUpRecord {
   id: number;
@@ -46,19 +49,21 @@ interface TopUpRecord {
 
 const PAGE_SIZE = 10;
 
-const statusConfig: Record<
-  string,
-  {
-    label: string;
-    variant: 'default' | 'secondary' | 'destructive' | 'outline';
+const statusConfig: Record<string, { label: string; color: string }> = {
+  success: {
+    label: 'Paid',
+    color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+  },
+  pending: {
+    label: 'Pending',
+    color: 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+  },
+  failed: { label: 'Failed', color: 'bg-destructive/10 text-destructive' },
+  expired: { label: 'Expired', color: 'bg-muted text-muted-foreground' },
+  refunded: {
+    label: 'Refunded',
+    color: 'bg-sky-500/10 text-sky-700 dark:text-sky-400'
   }
-> = {
-  success: { label: 'Paid', variant: 'default' },
-  pending: { label: 'Pending', variant: 'secondary' },
-  failed: { label: 'Failed', variant: 'destructive' },
-  expired: { label: 'Expired', variant: 'outline' },
-  // 全额退款之后的状态（后端在 Stripe 的退款事件里改的）。部分退款的订单仍然是 success。
-  refunded: { label: 'Refunded', variant: 'outline' }
 };
 
 /** Currency badge — uses the currency from the API response; may be empty before Stripe payment completes */
@@ -71,7 +76,9 @@ function currencyBadge(record: TopUpRecord): string {
   return 'CNY';
 }
 
-function formatPayMoney(record: TopUpRecord): string {
+function formatCreditedAmount(record: TopUpRecord): string {
+  // Stripe 下单时 money 是预计金额，回调后才是扣费后实际入账的金额。
+  if (record.status !== 'success' && record.status !== 'refunded') return '—';
   const c = (record.currency || '').trim().toUpperCase();
   const m = record.money;
   if (c === 'USD') return `$${m.toFixed(2)}`;
@@ -95,7 +102,10 @@ function paymentMethodLabel(method: string): string {
 }
 
 /** Parse manual_complete JSON from other field, used for "Entry type" display */
-function manualCompleteSummary(other?: string): string | null {
+function manualCompleteSummary(
+  tr: ReturnType<typeof useText>,
+  other?: string
+): string | null {
   const raw = (other || '').trim();
   if (!raw) return null;
   try {
@@ -107,30 +117,32 @@ function manualCompleteSummary(other?: string): string | null {
     };
     if (o.source === 'manual_complete') {
       if (o.operator_display_name && o.operator_username) {
-        return `Admin: ${o.operator_display_name} (${o.operator_username})`;
+        return `${tr('Admin')} · ${o.operator_display_name} (${
+          o.operator_username
+        })`;
       }
       if (o.operator_username) {
-        return `Admin: ${o.operator_username}`;
+        return `${tr('Admin')} · ${o.operator_username}`;
       }
       if (o.operator_display_name) {
-        return `Admin: ${o.operator_display_name}`;
+        return `${tr('Admin')} · ${o.operator_display_name}`;
       }
       if (o.operator_user_id) {
-        return `Admin: user #${o.operator_user_id}`;
+        return `${tr('Admin')} #${o.operator_user_id}`;
       }
-      return 'Admin (manual complete)';
+      return tr('Admin (manual complete)');
     }
-    return `Extended: ${raw.length > 80 ? `${raw.slice(0, 80)}…` : raw}`;
   } catch {
-    return raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
+    // 旧的记录可能是纯文本。
   }
+  return raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
 }
 
-export default function TransactionHistory() {
-  const { data: session } = useSession();
+export default function TransactionHistory({ isAdmin }: { isAdmin: boolean }) {
+  const tr = useText();
   const router = useRouter();
-  const isAdmin = session?.user?.role !== undefined && session.user.role >= 10;
-
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const [records, setRecords] = useState<TopUpRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -142,51 +154,50 @@ export default function TransactionHistory() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const fetchRecords = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams({
-        page: String(page),
-        pagesize: String(PAGE_SIZE)
-      });
-      if (tradeNoQuery) {
-        params.set('trade_no', tradeNoQuery);
-      }
-      const res = await fetch(`/api/user/topup/self?${params.toString()}`);
-      const result = await res.json();
-      if (!res.ok || !result?.success) {
-        throw new Error(result?.message || 'Failed to load top-up history.');
-      }
-      setRecords(result?.data?.list || []);
-      setTotal(result?.data?.total || 0);
-    } catch (err) {
-      console.error('Failed to fetch transaction history:', err);
-      setError('Failed to load top-up history.');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, tradeNoQuery]);
-
   useEffect(() => {
-    fetchRecords();
-  }, [fetchRecords]);
+    const controller = new AbortController();
+    const fetchRecords = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          pagesize: String(PAGE_SIZE)
+        });
+        if (tradeNoQuery) {
+          params.set('trade_no', tradeNoQuery);
+        }
+        const res = await fetch(`/api/user/topup/self?${params.toString()}`, {
+          signal: controller.signal
+        });
+        const result = await res.json();
+        if (!res.ok || !result?.success) {
+          throw new Error(result?.message || 'Failed to load top-up history.');
+        }
+        setRecords(result?.data?.list || []);
+        setTotal(result?.data?.total || 0);
+      } catch {
+        if (!controller.signal.aborted)
+          setError('Failed to load top-up history.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    void fetchRecords();
+    return () => controller.abort();
+  }, [page, tradeNoQuery, refresh]);
 
   const handleSearch = () => {
     setPage(1);
     setTradeNoQuery(searchInput.trim());
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
+    setExpandedId(null);
   };
 
   const handleClearSearch = () => {
     setSearchInput('');
     setPage(1);
     setTradeNoQuery('');
+    setExpandedId(null);
   };
 
   const handleComplete = async (record: TopUpRecord) => {
@@ -202,12 +213,12 @@ export default function TransactionHistory() {
       if (!res.ok || !result?.success) {
         throw new Error(result?.message || 'Order completion failed.');
       }
-      toast.success('Order completed.');
+      toast.success(tr('Order completed.'));
+      setRefresh((value) => value + 1);
       router.refresh();
-      fetchRecords();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : 'Order completion failed.'
+        tr(err instanceof Error ? err.message : 'Order completion failed.')
       );
     } finally {
       setCompletingId(null);
@@ -215,215 +226,300 @@ export default function TransactionHistory() {
   };
 
   return (
-    <Card className="mt-0">
-      <CardHeader className="pb-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <CardTitle className="text-lg font-semibold">
-            Top-up history
-          </CardTitle>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search by order ID..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                className="h-9 w-[200px] pl-8 text-sm"
-              />
-            </div>
-            <Button size="sm" variant="outline" onClick={handleSearch}>
-              Search
-            </Button>
-            {tradeNoQuery && (
-              <Button size="sm" variant="ghost" onClick={handleClearSearch}>
-                Clear
-              </Button>
+    <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b p-5 sm:px-6">
+        <h2 className="text-lg font-semibold tracking-tight">
+          {tr(isAdmin ? 'All top-ups' : 'Top-up history')}
+        </h2>
+        <form
+          role="search"
+          className="flex w-full items-center gap-2 lg:w-auto"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSearch();
+          }}
+        >
+          <div className="relative min-w-0 flex-1 lg:w-64">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
+            />
+            <Input
+              placeholder={tr('Search by order ID')}
+              aria-label={tr('Search by order ID')}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="rounded-lg px-9 shadow-none"
+            />
+            {(tradeNoQuery || searchInput) && (
+              <button
+                type="button"
+                className="absolute right-0 top-0 grid size-9 place-items-center text-muted-foreground hover:text-foreground"
+                onClick={handleClearSearch}
+                aria-label={tr('Clear')}
+              >
+                <X aria-hidden className="size-4" />
+              </button>
             )}
           </div>
+          <Button variant="outline" className="rounded-lg">
+            {tr('Search')}
+          </Button>
+        </form>
+      </div>
+      {loading ? (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+        >
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          {tr('Loading...')}
         </div>
-      </CardHeader>
-      <CardContent>
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading...
-          </div>
-        ) : error ? (
-          <div className="py-4 text-center text-sm text-destructive">
-            {error}
-          </div>
-        ) : records.length > 0 ? (
-          <>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {isAdmin && (
-                      <TableHead className="whitespace-nowrap">
-                        User ID
-                      </TableHead>
-                    )}
-                    <TableHead>Date</TableHead>
-                    <TableHead>Order ID</TableHead>
-                    <TableHead>Credits</TableHead>
-                    <TableHead>Currency</TableHead>
-                    <TableHead>Amount paid</TableHead>
-                    <TableHead>Receipt</TableHead>
-                    <TableHead>Method</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Completed</TableHead>
-                    <TableHead>Entry type</TableHead>
-                    {isAdmin && <TableHead>Actions</TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {records.map((record) => {
-                    const cfg = statusConfig[record.status] || {
-                      label: record.status,
-                      variant: 'outline' as const
-                    };
-                    const entrySummary = manualCompleteSummary(record.other);
-                    return (
-                      <TableRow key={record.id}>
-                        {isAdmin && (
-                          <TableCell className="whitespace-nowrap font-mono tabular-nums">
-                            <Link
-                              href={`/dashboard/user/${record.user_id}`}
-                              className="text-primary hover:underline"
-                              aria-label={`View user ${record.user_id}`}
-                            >
-                              {record.user_id}
-                            </Link>
-                          </TableCell>
-                        )}
-                        <TableCell className="whitespace-nowrap">
-                          {format(
-                            new Date(record.create_time * 1000),
-                            'yyyy-MM-dd HH:mm'
-                          )}
+      ) : error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-center gap-3 py-12 text-sm text-destructive"
+        >
+          {tr(error)}
+          <Button
+            variant="outline"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            {tr('Retry')}
+          </Button>
+        </div>
+      ) : records.length > 0 ? (
+        <>
+          <Table className="whitespace-nowrap max-lg:block max-lg:[&_tbody]:block lg:[&_td:first-child]:pl-5 lg:[&_td:last-child]:pr-5 max-lg:[&_td]:p-0 lg:[&_td]:py-3 [&_th:first-child]:pl-5 [&_th:last-child]:pr-5">
+            <TableHeader className="bg-muted/40 max-lg:sr-only">
+              <TableRow>
+                {isAdmin && <TableHead>{tr('User ID')}</TableHead>}
+                <TableHead>{tr('Order ID')}</TableHead>
+                <TableHead>{tr('Amount credited')}</TableHead>
+                <TableHead>{tr('Status')}</TableHead>
+                <TableHead className="hidden xl:table-cell">
+                  {tr('Method')}
+                </TableHead>
+                <TableHead className="hidden xl:table-cell">
+                  {tr('Entry type')}
+                </TableHead>
+                <TableHead>{tr('Receipt')}</TableHead>
+                {isAdmin && <TableHead>{tr('Actions')}</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {records.map((record) => {
+                const cfg = statusConfig[record.status];
+                const expanded = expandedId === record.id;
+                const entry =
+                  manualCompleteSummary(tr, record.other) ||
+                  (record.status === 'success' || record.status === 'refunded'
+                    ? tr('Payment callback')
+                    : '-');
+                const method = tr(paymentMethodLabel(record.payment_method));
+                return (
+                  <React.Fragment key={record.id}>
+                    <TableRow
+                      className={cn(
+                        'max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-2 max-lg:gap-y-1 max-lg:p-4',
+                        expanded && 'bg-muted/40'
+                      )}
+                    >
+                      {isAdmin && (
+                        <TableCell className="max-lg:col-start-1 max-lg:row-start-3 max-lg:ml-5 max-lg:text-xs">
+                          <Link
+                            href={`/dashboard/user/${record.user_id}`}
+                            className="text-primary hover:underline"
+                          >
+                            <span className="lg:hidden">{tr('User ID')} </span>
+                            {record.user_id}
+                          </Link>
                         </TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {record.trade_no}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {record.amount}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="font-normal">
-                            {currencyBadge(record)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="font-medium tabular-nums">
-                          {formatPayMoney(record)}
-                        </TableCell>
-                        <TableCell>
-                          {record.receipt_url ? (
-                            <a
-                              href={record.receipt_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs text-blue-600 hover:underline"
-                            >
-                              View receipt
-                            </a>
-                          ) : (
-                            '-'
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {paymentMethodLabel(record.payment_method)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={cfg.variant}>{cfg.label}</Badge>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {record.complete_time
-                            ? format(
-                                new Date(record.complete_time * 1000),
-                                'yyyy-MM-dd HH:mm'
-                              )
-                            : '-'}
-                        </TableCell>
-                        <TableCell
-                          className="max-w-[260px] text-sm text-muted-foreground"
-                          title={
-                            record.other?.trim() ? record.other : undefined
+                      )}
+                      <TableCell className="max-lg:col-start-1 max-lg:row-span-2 max-lg:row-start-1">
+                        <button
+                          type="button"
+                          className="flex max-w-full items-center gap-1.5 text-left hover:text-primary"
+                          aria-expanded={expanded}
+                          onClick={() =>
+                            setExpandedId(expanded ? null : record.id)
                           }
                         >
-                          {entrySummary
-                            ? entrySummary
-                            : // 已退款的订单当初也是支付回调入账的，入账方式照旧显示
-                            record.status === 'success' ||
-                              record.status === 'refunded'
-                            ? 'Payment callback'
-                            : '-'}
-                        </TableCell>
-                        {isAdmin && (
-                          <TableCell>
-                            {record.status === 'pending' && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 gap-1 text-xs"
-                                disabled={completingId === record.id}
-                                onClick={() => handleComplete(record)}
-                              >
-                                {completingId === record.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <RotateCcw className="h-3 w-3" />
-                                )}
-                                Complete
-                              </Button>
+                          <ChevronRight
+                            className={cn(
+                              'size-4 shrink-0 text-muted-foreground transition-transform',
+                              expanded && 'rotate-90'
                             )}
-                          </TableCell>
+                            aria-hidden
+                          />
+                          <span className="min-w-0">
+                            <span
+                              className="block truncate font-mono text-xs lg:max-w-[13rem] 2xl:max-w-xs"
+                              title={record.trade_no}
+                            >
+                              {record.trade_no}
+                            </span>
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              {format(
+                                new Date(record.create_time * 1000),
+                                'yyyy-MM-dd HH:mm'
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                      </TableCell>
+                      <TableCell className="font-medium tabular-nums max-lg:col-start-2 max-lg:row-start-1 max-lg:text-right">
+                        {formatCreditedAmount(record)}
+                      </TableCell>
+                      <TableCell className="max-lg:col-start-2 max-lg:row-start-2 max-lg:text-right">
+                        <span
+                          className={cn(
+                            'inline-flex rounded-md px-2 py-1 text-xs font-medium',
+                            cfg?.color || 'bg-muted'
+                          )}
+                        >
+                          {tr(cfg?.label || record.status)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="hidden xl:table-cell">
+                        {method}
+                      </TableCell>
+                      <TableCell
+                        className="hidden max-w-48 truncate text-muted-foreground xl:table-cell"
+                        title={entry}
+                      >
+                        {entry}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          'max-lg:col-start-1 max-lg:ml-5',
+                          !record.receipt_url && 'max-lg:hidden'
                         )}
+                      >
+                        {record.receipt_url ? (
+                          <a
+                            href={record.receipt_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                          >
+                            {tr('View receipt')}
+                            <ArrowUpRight className="size-3.5" aria-hidden />
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </TableCell>
+                      {isAdmin && (
+                        <TableCell
+                          className={cn(
+                            'max-lg:col-start-2 max-lg:row-start-3 max-lg:text-right',
+                            record.status !== 'pending' && 'max-lg:hidden'
+                          )}
+                        >
+                          {record.status === 'pending' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 text-xs"
+                              disabled={completingId !== null}
+                              onClick={() => handleComplete(record)}
+                            >
+                              {completingId === record.id ? (
+                                <Loader2
+                                  className="size-3 animate-spin"
+                                  aria-hidden
+                                />
+                              ) : (
+                                <RotateCcw className="size-3" aria-hidden />
+                              )}
+                              {tr('Complete')}
+                            </Button>
+                          )}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                    {expanded && (
+                      <TableRow className="bg-muted/30 max-lg:block max-lg:p-4">
+                        <TableCell
+                          colSpan={isAdmin ? 8 : 6}
+                          className="whitespace-normal max-lg:block"
+                        >
+                          <dl className="grid grid-cols-2 gap-4 text-xs lg:grid-cols-4">
+                            {[
+                              ['Order ID', record.trade_no],
+                              record.payment_method === 'stripe'
+                                ? ['Top-up amount', `$${record.amount}`]
+                                : ['Credits', record.amount],
+                              ['Currency', currencyBadge(record)],
+                              [
+                                'Completed',
+                                record.complete_time
+                                  ? format(
+                                      new Date(record.complete_time * 1000),
+                                      'yyyy-MM-dd HH:mm'
+                                    )
+                                  : '—'
+                              ],
+                              ['Method', method],
+                              ['Entry type', entry]
+                            ].map(([label, value]) => (
+                              <div key={label}>
+                                <dt className="mb-1 text-muted-foreground">
+                                  {tr(String(label))}
+                                </dt>
+                                <dd className="break-all">{value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </TableCell>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4 text-sm text-muted-foreground sm:px-6">
+            <p>{tr('{count} orders', { count: total })}</p>
+            <div className="flex items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage(page - 1)}
+                aria-label={tr('Previous')}
+              >
+                <ChevronLeft className="size-4" aria-hidden />
+              </Button>
+              <span>
+                {page} / {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage(page + 1)}
+                aria-label={tr('Next')}
+              >
+                <ChevronRight className="size-4" aria-hidden />
+              </Button>
             </div>
-
-            {/* Pagination */}
-            <div className="mt-4 flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {total} records total
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous
-                </Button>
-                <span className="text-sm text-muted-foreground">
-                  {page} / {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="py-8 text-center text-muted-foreground">
-            {tradeNoQuery
-              ? 'No matching orders found.'
-              : 'No top-up history yet.'}
           </div>
-        )}
-      </CardContent>
+        </>
+      ) : (
+        <div className="flex flex-col items-center gap-3 px-5 py-16 text-sm text-muted-foreground">
+          <ReceiptText
+            className="size-8 text-muted-foreground/60"
+            aria-hidden
+          />
+          {tr(
+            tradeNoQuery
+              ? 'No matching orders found.'
+              : 'No top-up history yet.'
+          )}
+        </div>
+      )}
     </Card>
   );
 }

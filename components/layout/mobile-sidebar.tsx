@@ -1,45 +1,40 @@
 'use client';
-import { DashboardNav } from '@/components/dashboard-nav';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
-import { navItems } from '@/constants/data';
-import { useAccountAccess } from '@/hooks/use-account-access';
-import { visibleNavItems } from '@/lib/team';
-import { MenuIcon } from 'lucide-react';
+
 import { useState } from 'react';
+import { PanelLeft } from 'lucide-react';
+import { DashboardNav } from '@/components/dashboard-nav';
+import { useText } from '@/components/locale-text';
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger
+} from '@/components/ui/sheet';
+import { navItems } from '@/constants/data';
 
-// import { Playlist } from "../data/playlists";
-
-interface SidebarProps extends React.HTMLAttributes<HTMLDivElement> {
-  // playlists: Playlist[];
-}
-
-export function MobileSidebar({ className }: SidebarProps) {
-  const access = useAccountAccess();
-  const filterNavItems = visibleNavItems(navItems, access);
+export function MobileSidebar() {
   const [open, setOpen] = useState(false);
+  const tr = useText();
+
   return (
-    <>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild className="focus:outline-none">
-          <MenuIcon />
-        </SheetTrigger>
-        <SheetContent side="left" className="!px-0">
-          <div className="space-y-4 py-4">
-            <div className="px-3 py-2">
-              <h2 className="mb-2 px-4 text-lg font-semibold tracking-tight">
-                Overview
-              </h2>
-              <div className="space-y-1">
-                <DashboardNav
-                  items={filterNavItems}
-                  isMobileNav={true}
-                  setOpen={setOpen}
-                />
-              </div>
-            </div>
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <button
+          type="button"
+          aria-label={tr('Console navigation')}
+          className="-ml-1 grid size-8 place-items-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <PanelLeft className="size-5" aria-hidden />
+        </button>
+      </SheetTrigger>
+      <SheetContent
+        side="left"
+        className="max-w-xs overflow-y-auto overscroll-contain px-3 pb-8 pt-5"
+        aria-describedby={undefined}
+      >
+        <SheetTitle className="sr-only">{tr('Console navigation')}</SheetTitle>
+        <DashboardNav items={navItems} onNavigate={() => setOpen(false)} />
+      </SheetContent>
+    </Sheet>
   );
 }

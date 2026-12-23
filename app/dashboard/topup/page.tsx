@@ -1,7 +1,7 @@
 import { TopupPageView } from '@/sections/topup/view';
 
 export const metadata = {
-  title: 'Billing'
+  title: 'Top up'
 };
 
 export default function page({

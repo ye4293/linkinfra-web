@@ -1,91 +1,79 @@
 'use client';
 
-import React from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
-import * as z from 'zod';
-import { Button } from '@/components/ui/button';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Ticket, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage
-} from '@/components/ui/form';
+import { useText } from '@/components/locale-text';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { KeyRound } from 'lucide-react';
-
-const formSchema = z.object({
-  redemptionCode: z.string().min(1, {
-    message: 'Code is required.'
-  })
-});
 
 export default function TopupForm() {
-  const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      redemptionCode: ''
-    }
-  });
+  const router = useRouter();
+  const tr = useText();
+  const [code, setCode] = useState('');
+  const [pending, setPending] = useState(false);
 
-  async function onSubmit(values: z.infer<typeof formSchema>) {
-    const params = {
-      key: values.redemptionCode
-    };
-
+  async function redeem() {
+    if (!code.trim() || pending) return;
+    setPending(true);
     try {
-      const res = await fetch(`/api/user/topup`, {
+      const res = await fetch('/api/user/topup', {
         method: 'POST',
-        body: JSON.stringify(params),
-        credentials: 'include'
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: code.trim() })
       });
       const { message, success } = await res.json();
-      if (success) {
-        toast.success(message || 'Successful redemption!');
-        form.reset();
+      if (res.ok && success) {
+        toast.success(tr(message || 'Code redeemed.'));
+        setCode('');
+        router.refresh();
       } else {
-        toast.error(message || 'Failure to redeem!');
+        toast.error(tr(message || 'Could not redeem this code.'));
       }
-    } catch (error) {
-      toast.error('An error occurred during redemption.');
+    } catch {
+      toast.error(tr('Could not redeem this code.'));
+    } finally {
+      setPending(false);
     }
   }
 
   return (
-    <Card className="mt-0">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
-          <KeyRound className="h-5 w-5 text-muted-foreground" />
-          Redeem Code
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="flex gap-3">
-            <FormField
-              control={form.control}
-              name="redemptionCode"
-              render={({ field }) => (
-                <FormItem className="flex-1 space-y-0">
-                  <FormControl>
-                    <Input
-                      placeholder="Enter your redemption code"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage className="mt-1" />
-                </FormItem>
-              )}
-            />
-            <Button type="submit" disabled={!form.formState.isValid}>
-              Redeem
-            </Button>
-          </form>
-        </Form>
-      </CardContent>
+    <Card className="flex min-w-0 flex-col justify-center rounded-2xl p-5 shadow-sm sm:p-7">
+      <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+        <Ticket className="size-5 text-primary" aria-hidden />
+        {tr('Redeem code')}
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        {tr('Enter a redemption code to add credit to your balance.')}
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void redeem();
+        }}
+        className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-2"
+      >
+        <Input
+          aria-label={tr('Redemption code')}
+          autoComplete="off"
+          placeholder={tr('Enter code')}
+          value={code}
+          disabled={pending}
+          onChange={(e) => setCode(e.target.value)}
+          className="h-10 rounded-lg shadow-none"
+        />
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={!code.trim() || pending}
+          className="h-10 gap-1 rounded-lg px-3"
+        >
+          {pending && <Loader2 aria-hidden className="size-4 animate-spin" />}
+          {tr('Redeem')}
+        </Button>
+      </form>
     </Card>
   );
 }

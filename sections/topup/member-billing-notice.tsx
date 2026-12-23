@@ -6,15 +6,21 @@ import { useText } from '@/components/locale-text';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { renderQuota } from '@/utils/render';
+import { formatQuota } from '@/lib/team';
 
 /**
  * 成员账号（子用户）打开充值页时看到的内容。
  * 成员的余额只来自主账号的划拨：不能充值、不能用兑换码、没有邀请返现，后端对这些接口返回 403。
  */
-export default function MemberBillingNotice({ quota }: { quota: number }) {
+export default function MemberBillingNotice({
+  quota,
+  quotaPerUnit
+}: {
+  quota: number;
+  quotaPerUnit: number;
+}) {
   const tr = useText();
-  const formatted = String(renderQuota(quota));
+  const formatted = formatQuota(quota, quotaPerUnit);
 
   return (
     <div className="space-y-4 sm:space-y-5">

@@ -28,7 +28,6 @@ import {
   Twitter,
   User,
   UserCircle2Icon,
-  UserX2Icon,
   X,
   KeyRound,
   SquarePlay,
@@ -40,7 +39,18 @@ import {
   Palette,
   Activity,
   Users,
-  ScrollText
+  ScrollText,
+  BookOpen,
+  SquareTerminal,
+  ShieldCheck,
+  Wallet,
+  ReceiptText,
+  Gift,
+  TicketPercent,
+  Tags,
+  Boxes,
+  Fingerprint,
+  ContactRound
 } from 'lucide-react';
 
 export type Icon = LucideIcon;
@@ -120,5 +130,16 @@ export const Icons = {
   audit: ScrollText,
   playground: FlaskConical,
   store: Store,
+  guide: BookOpen,
+  docs: SquareTerminal,
+  shield: ShieldCheck,
+  wallet: Wallet,
+  receipt: ReceiptText,
+  gift: Gift,
+  discount: TicketPercent,
+  pricing: Tags,
+  model: Boxes,
+  accessToken: Fingerprint,
+  accounts: ContactRound,
   team: Users
 };

@@ -1,9 +1,6 @@
-import UpdateUserPage from '@/sections/setting/update-user-form';
+import { redirect } from 'next/navigation';
 
-export const metadata = {
-  title: 'Update User'
-};
-
-export default function page() {
-  return <UpdateUserPage />;
+// 保留旧的个人设置链接。
+export default function PersonalSettingsPage() {
+  redirect('/dashboard/profile');
 }

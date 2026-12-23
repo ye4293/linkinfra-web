@@ -1,23 +1,15 @@
 'use client';
-import { LocaleText } from '@/components/locale-text';
 
-import { Icons } from '@/components/icons';
-import { useBreakpoint } from '@/hooks/useBreakPoints';
-import { useSidebar } from '@/hooks/useSidebar';
-import { cn } from '@/lib/utils';
-import { NavItem } from '@/types';
-import { ChevronRight } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger
-} from './ui/dropdown-menu';
+import { ArrowUpRight } from 'lucide-react';
+import { Icons } from '@/components/icons';
+import { useText } from '@/components/locale-text';
+import { isCurrentLink, type NavGroup } from '@/constants/data';
+import { useAccountAccess } from '@/hooks/use-account-access';
+import { visibleNavItems } from '@/lib/team';
+import { cn } from '@/lib/utils';
 import {
   Tooltip,
   TooltipContent,
@@ -26,236 +18,100 @@ import {
 } from './ui/tooltip';
 
 interface DashboardNavProps {
-  items: NavItem[];
-  setOpen?: React.Dispatch<React.SetStateAction<boolean>>;
-  isMobileNav?: boolean;
+  items: NavGroup[];
+  minimized?: boolean;
+  onNavigate?: () => void;
 }
-
-const NavItemContent = React.memo(
-  ({
-    item,
-    isMinimized,
-    isExpanded,
-    path
-  }: {
-    item: NavItem;
-    isMinimized: boolean;
-    isExpanded: boolean;
-    path: string;
-  }) => {
-    const Icon = item.icon ? Icons[item.icon] : Icons.logo;
-    const hasChildren = item.children && item.children.length > 0;
-
-    return (
-      <div
-        className={cn(
-          'flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground',
-          path === item.href ? 'bg-accent' : 'transparent',
-          item.disabled && 'cursor-not-allowed opacity-80'
-        )}
-      >
-        <Icon className="size-5 flex-none" />
-        {!isMinimized && (
-          <span className="mr-2 truncate">
-            <LocaleText>{item.title}</LocaleText>
-          </span>
-        )}
-        {hasChildren && !isMinimized && (
-          <ChevronRight
-            className={cn('ml-auto h-4 w-4', isExpanded && 'rotate-90')}
-          />
-        )}
-      </div>
-    );
-  }
-);
-
-NavItemContent.displayName = 'NavItemContent';
-
-const NavItemLink = React.memo(
-  ({
-    item,
-    onClick,
-    children
-  }: {
-    item: NavItem;
-    onClick: () => void;
-    children: React.ReactNode;
-  }) => (
-    <Link
-      href={item.disabled ? '/' : item.href || '#'}
-      className={cn('block', item.disabled && 'cursor-not-allowed opacity-80')}
-      onClick={onClick}
-    >
-      {children}
-    </Link>
-  )
-);
-
-NavItemLink.displayName = 'NavItemLink';
-
-const NavItemButton = React.memo(
-  ({
-    onClick,
-    children
-  }: {
-    onClick: () => void;
-    children: React.ReactNode;
-  }) => (
-    <button className="w-full text-left" onClick={onClick}>
-      {children}
-    </button>
-  )
-);
-
-NavItemButton.displayName = 'NavItemButton';
 
 export function DashboardNav({
   items,
-  setOpen,
-  isMobileNav = false
+  minimized = false,
+  onNavigate
 }: DashboardNavProps) {
   const path = usePathname();
-  const { isMinimized: sidebarMinimized } = useSidebar();
-  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
-  const { isAboveLg } = useBreakpoint('lg');
-  const isMinimized = sidebarMinimized && isAboveLg && !isMobileNav;
-  const { data: session } = useSession();
-  const userRole = (session?.user as any)?.role as number;
+  const tr = useText();
+  const access = useAccountAccess();
+  const activeLink = useRef<HTMLAnchorElement>(null);
 
-  // 过滤子菜单项，只显示用户有权限访问的项
-  const filterChildren = useCallback(
-    (children: NavItem[] | undefined): NavItem[] => {
-      if (!children) return [];
-      return children.filter((child) => {
-        if (!child.roles) return true;
-        return child.roles.includes(userRole);
-      });
-    },
-    [userRole]
-  );
-
-  const toggleExpand = useCallback((title: string) => {
-    setExpandedItems((prev) => {
-      const newSet = new Set(prev);
-      if (newSet.has(title)) {
-        newSet.delete(title);
-      } else {
-        newSet.add(title);
-      }
-      return newSet;
-    });
-  }, []);
-
-  const handleSetOpen = useCallback(() => {
-    if (setOpen) setOpen(false);
-  }, [setOpen]);
-
-  const renderNavItem = useCallback(
-    (item: NavItem, depth = 0) => {
-      const hasChildren = item.children && item.children.length > 0;
-      const isExpanded = expandedItems.has(item.title);
-
-      const content = (
-        <NavItemContent
-          item={item}
-          isMinimized={isMinimized}
-          isExpanded={isExpanded}
-          path={path}
-        />
-      );
-
-      if (hasChildren && isAboveLg && isMinimized) {
-        const filteredChildren = filterChildren(item.children);
-        if (filteredChildren.length === 0) return null;
-        return (
-          <DropdownMenu key={item.title}>
-            <DropdownMenuTrigger>{content}</DropdownMenuTrigger>
-            <DropdownMenuContent
-              className="w-48 space-y-1"
-              align="start"
-              side="right"
-              sideOffset={20}
-            >
-              <DropdownMenuLabel>
-                <LocaleText>{item.title}</LocaleText>
-              </DropdownMenuLabel>
-              {filteredChildren.map((child) => (
-                <DropdownMenuItem key={child.title} asChild>
-                  {child.href && (
-                    <Link
-                      href={child.href}
-                      onClick={handleSetOpen}
-                      className="cursor-pointer"
-                    >
-                      <LocaleText>{child.title}</LocaleText>
-                    </Link>
-                  )}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        );
-      }
-
-      const filteredChildrenExpanded = filterChildren(item.children);
-      // 如果有子菜单但过滤后为空，不显示该父菜单项
-      if (hasChildren && filteredChildrenExpanded.length === 0) return null;
-
-      return (
-        <div key={item.title}>
-          {item.href ? (
-            <NavItemLink item={item} onClick={handleSetOpen}>
-              {content}
-            </NavItemLink>
-          ) : (
-            <NavItemButton onClick={() => toggleExpand(item.title)}>
-              {content}
-            </NavItemButton>
-          )}
-          {hasChildren && !isMinimized && isExpanded && (
-            <div className="ml-4 mt-1 space-y-1">
-              {filteredChildrenExpanded.map((child) =>
-                renderNavItem(child, depth + 1)
-              )}
-            </div>
-          )}
-        </div>
-      );
-    },
-    [
-      expandedItems,
-      isMinimized,
-      isAboveLg,
-      path,
-      handleSetOpen,
-      toggleExpand,
-      filterChildren
-    ]
-  );
-
-  const memoizedItems = useMemo(() => items, [items]);
-
-  if (!memoizedItems?.length) {
-    return null;
-  }
+  // 矮屏或管理员菜单较长，直达子页面时也要能看到当前入口。
+  useEffect(() => {
+    activeLink.current?.scrollIntoView({ block: 'nearest' });
+  }, [path, minimized, access.role, access.canManageTeam]);
 
   return (
-    <nav className={cn('grid items-start gap-2')}>
-      <TooltipProvider>
-        {memoizedItems.map((item) => (
-          <Tooltip key={item.title}>
-            <TooltipTrigger asChild>{renderNavItem(item)}</TooltipTrigger>
-            <TooltipContent
-              align="center"
-              side="right"
-              sideOffset={8}
-              className={!isMinimized ? 'hidden' : 'inline-block'}
+    <nav
+      aria-label={tr('Console navigation')}
+      className={minimized ? 'space-y-3' : 'space-y-5'}
+    >
+      <TooltipProvider delayDuration={180}>
+        {items.map((group) => {
+          const links = visibleNavItems(group.items, access);
+          if (!links.length) return null;
+
+          return (
+            <section
+              key={group.title}
+              aria-label={tr(group.title)}
+              className={cn(
+                minimized && 'border-t pt-3 first:border-0 first:pt-0'
+              )}
             >
-              <LocaleText>{item.title}</LocaleText>
-            </TooltipContent>
-          </Tooltip>
-        ))}
+              {!minimized && (
+                <h2 className="mb-1.5 px-3 text-xs font-medium text-muted-foreground">
+                  {tr(group.title)}
+                </h2>
+              )}
+              <div className="space-y-0.5">
+                {links.map(({ title, icon, href }) => {
+                  const Icon = Icons[icon];
+                  const active = isCurrentLink(path, href);
+                  const link = (
+                    <Link
+                      key={href}
+                      ref={active ? activeLink : undefined}
+                      href={href}
+                      onClick={onNavigate}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
+                        'flex min-h-9 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        minimized && 'justify-center px-0',
+                        active
+                          ? 'bg-primary/10 font-semibold text-primary ring-1 ring-inset ring-primary/15'
+                          : 'text-foreground/85 hover:bg-accent hover:text-foreground'
+                      )}
+                    >
+                      <Icon
+                        className="h-[17px] w-[17px] shrink-0"
+                        strokeWidth={active ? 2 : 1.8}
+                        aria-hidden
+                      />
+                      <span className={minimized ? 'sr-only' : undefined}>
+                        {tr(title)}
+                      </span>
+                      {!minimized && !href.startsWith('/dashboard') && (
+                        <ArrowUpRight
+                          className="ml-auto h-3.5 w-3.5 text-muted-foreground"
+                          aria-hidden
+                        />
+                      )}
+                    </Link>
+                  );
+
+                  return minimized ? (
+                    <Tooltip key={href}>
+                      <TooltipTrigger asChild>{link}</TooltipTrigger>
+                      <TooltipContent side="right" sideOffset={10}>
+                        {tr(title)}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    link
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
       </TooltipProvider>
     </nav>
   );

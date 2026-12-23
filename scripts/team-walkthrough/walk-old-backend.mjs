@@ -117,13 +117,13 @@ await section('准备（旧后端）', async () => {
 const user = await browser.newPage(await browser.newContext());
 await section('普通用户：现有页面照常', async () => {
   await signIn(user, 'user1', 'user1-pass-1');
-  await user.wait(`__q.nav().includes('Billing')`, '侧栏');
+  await user.wait(`__q.nav().includes('Top up')`, '侧栏');
   await sleep(2000); // 等个人资料读回来
   const items = await user.js('__q.nav()');
   check(
     items.join('|') ===
-      'Dashboard|Playground|Billing|Keys|Usage|Images|Videos|Statistics|Setting',
-    '侧栏与原来一样：有 Billing，没有 Team',
+      'Dashboard|Usage|Statistics|Playground|Keys|Access tokens|Images|Videos|Top up|Orders & receipts|Referrals|Profile|Security|Getting started|API docs',
+    '侧栏有财务入口，没有 Team',
     items
   );
   const session = await user.js(
@@ -141,8 +141,10 @@ await section('普通用户：现有页面照常', async () => {
     '记下的提示是“不显示”'
   );
   check(
-    (await body(user)).includes('View billing'),
-    '概览页有 View billing 的链接'
+    await user.js(
+      `!!document.querySelector('main a[href="/dashboard/topup"]')`
+    ),
+    '概览页有充值链接'
   );
   user.failures.length = 0;
   await user.goto(WEB + '/dashboard/topup');
@@ -181,7 +183,7 @@ await section('普通用户：现有页面照常', async () => {
   await user.screenshot(SHOTS + '/old-01-team.png');
   check(!(await body(user)).includes('Application error'), '团队页没有崩溃');
   await user.goto(WEB + '/getting-started');
-  await waitBody(user, 'Open Billing');
+  await waitBody(user, 'Top up');
   check(true, '新手引导第一步是原来的内容');
   const errors = user.errors.filter(
     (text) => !/Failed to load resource|favicon/.test(text)

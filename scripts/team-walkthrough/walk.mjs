@@ -118,7 +118,7 @@ const ssrHasTeamLink = (page) =>
   );
 const ssrHasBillingLink = (page) =>
   page.js(
-    `fetch('/dashboard', { credentials: 'include', cache: 'no-store' }).then((r) => r.text()).then((html) => /<a[^>]*href="\\/dashboard\\/topup"/.test(html))`
+    `fetch('/dashboard', { credentials: 'include', cache: 'no-store' }).then((r) => r.text()).then((html) => /<a[^>]*href="\\/dashboard\\/(?:topup|orders|referrals)"/.test(html))`
   );
 const hintCookie = (page) =>
   page.js(
@@ -206,9 +206,10 @@ await section('主账号：菜单和空的团队页', async () => {
   await owner.wait(`__q.nav().includes('Team')`, '侧栏出现 Team');
   const items = await nav(owner);
   check(
-    items.includes('Billing') &&
-      items.indexOf('Team') === items.indexOf('Billing') + 1,
-    '侧栏有 Billing，Team 排在它后面',
+    ['Top up', 'Orders & receipts', 'Referrals', 'Team'].every((name) =>
+      items.includes(name)
+    ),
+    '侧栏有三个财务入口和 Team',
     items
   );
   check(
@@ -1127,14 +1128,16 @@ await section('成员账号：没有充值和团队的入口', async () => {
   await sleep(1500); // 等个人资料读回来，确认入口没有在之后冒出来
   const items = await nav(member);
   check(
-    !items.includes('Billing') && !items.includes('Team'),
-    '侧栏没有 Billing 和 Team',
+    !['Top up', 'Orders & receipts', 'Referrals', 'Team'].some((name) =>
+      items.includes(name)
+    ),
+    '侧栏没有财务和团队入口',
     items
   );
   check(
     items.join('|') ===
-      'Dashboard|Playground|Keys|Usage|Images|Videos|Statistics|Setting',
-    '其余菜单不变',
+      'Dashboard|Usage|Statistics|Playground|Keys|Access tokens|Images|Videos|Profile|Security|Getting started|API docs',
+    '成员可以使用概览、开发、账户和帮助菜单',
     items
   );
   check(
@@ -1155,8 +1158,10 @@ await section('成员账号：没有充值和团队的入口', async () => {
   await setHintCookie(member, aliceId + '.0');
   await waitBody(member, 'Allocated by your team owner.');
   check(
-    !(await body(member)).includes('View billing'),
-    '概览页没有 View billing 的链接'
+    !(await member.js(
+      `!!document.querySelector('main a[href="/dashboard/topup"]')`
+    )),
+    '概览页没有充值链接'
   );
   await member.click(
     `document.querySelector('button[aria-label="Account menu"]')`,
@@ -1165,7 +1170,7 @@ await section('成员账号：没有充值和团队的入口', async () => {
   await member.wait(`__q.menuItems().length > 0`, '头像菜单打开');
   const menu = await member.js(`__q.menuItems()`);
   check(
-    menu.join('|') === 'Console|Profile|Settings|Log out',
+    menu.join('|') === 'Console|Profile|Security|Access tokens|Log out',
     '头像菜单里没有 Billing',
     menu
   );
@@ -1189,6 +1194,15 @@ await section('成员账号：没有充值和团队的入口', async () => {
   );
   await member.screenshot(SHOTS + '/12-member-topup.png');
 
+  for (const path of ['/dashboard/orders', '/dashboard/referrals']) {
+    await member.goto(WEB + path);
+    await waitBody(member, 'Your balance is allocated by your team owner');
+    check(
+      !(await member.js(`!!document.querySelector('main table, main input')`)),
+      '成员直接打开 ' + path + ' 只有说明'
+    );
+  }
+
   await member.goto(WEB + '/dashboard/team');
   await waitBody(member, 'Team management is for the account owner');
   check(
@@ -1211,7 +1225,7 @@ await section('成员账号：没有充值和团队的入口', async () => {
   );
   const guide = await body(member);
   check(
-    guide.includes('Open dashboard') && !guide.includes('Open Billing'),
+    guide.includes('Open dashboard') && !guide.includes('Top up'),
     '新手引导第一步换成了成员的版本'
   );
 
@@ -1288,13 +1302,15 @@ await section('字段上线之前签发的会话（没有 parentId）', async ()
     session?.user
   );
   await stale.wait(
-    `__q.nav().includes('Keys') && !__q.nav().includes('Billing')`,
-    '个人资料读到之后 Billing 消失'
+    `__q.nav().includes('Keys') && !__q.nav().includes('Top up')`,
+    '个人资料读到之后充值入口消失'
   );
   await sleep(1000);
   const items = await nav(stale);
   check(
-    !items.includes('Billing') && !items.includes('Team'),
+    !['Top up', 'Orders & receipts', 'Referrals', 'Team'].some((name) =>
+      items.includes(name)
+    ),
     '靠运行时读到的资料识别出成员账号',
     items
   );
@@ -1523,11 +1539,12 @@ await section('管理员：用户表单里的团队席位', async () => {
   );
   const withLeftover = await adminUser(aliceId);
   const readback = new DatabaseSync(path.join(current.run_dir, 'one-api.db'));
-  const storedDiscounts = readback.prepare('SELECT channel_ratios FROM users WHERE id = ?').get(aliceId).channel_ratios;
+  const storedDiscounts = readback
+    .prepare('SELECT channel_ratios FROM users WHERE id = ?')
+    .get(aliceId).channel_ratios;
   readback.close();
   check(
-    withLeftover.display_name === 'Alice B' &&
-      storedDiscounts === leftover,
+    withLeftover.display_name === 'Alice B' && storedDiscounts === leftover,
     '显示名已改，折扣一个字符都没有动',
     storedDiscounts
   );
@@ -1977,12 +1994,12 @@ await section('没有席位也没有成员的账号', async () => {
   );
   const plain = await browser.newPage(await browser.newContext());
   await signIn(plain, 'plain', 'plain-pass-1');
-  await plain.wait(`__q.nav().includes('Billing')`, '侧栏');
+  await plain.wait(`__q.nav().includes('Top up')`, '侧栏');
   await sleep(1500);
   const items = await nav(plain);
   check(
-    items.includes('Billing') && !items.includes('Team'),
-    '侧栏有 Billing、没有 Team',
+    items.includes('Top up') && !items.includes('Team'),
+    '侧栏有充值入口、没有 Team',
     items
   );
   check(
@@ -1996,7 +2013,7 @@ await section('没有席位也没有成员的账号', async () => {
   check(await ssrHasTeamLink(plain), '提示说显示时服务端先渲染出 Team');
   await plain.goto(WEB + '/dashboard');
   await plain.wait(
-    `__q.nav().includes('Billing') && !__q.nav().includes('Team')`,
+    `__q.nav().includes('Top up') && !__q.nav().includes('Team')`,
     '读到资料后 Team 去掉'
   );
   await plain.wait(
@@ -2232,7 +2249,7 @@ await section('主账号：删除成员', async () => {
   }
   await waitBody(owner, 'Your account has no team seats');
   await owner.wait(
-    `__q.nav().includes('Billing') && !__q.nav().includes('Team')`,
+    `__q.nav().includes('Top up') && !__q.nav().includes('Team')`,
     '侧栏的 Team 消失'
   );
   check(true, '最后一个成员删掉之后：页面显示没有席位，侧栏的 Team 入口消失');
@@ -2299,17 +2316,17 @@ await section('充值记录：已退款的订单', async () => {
     fromBackend
   );
 
-  await owner.goto(WEB + '/dashboard/topup');
+  await owner.goto(WEB + '/dashboard/orders');
   await owner.wait(`!!__q.row('walk_refunded')`, '充值记录里出现已退款的订单');
   const headers = await owner.js(`__q.headers()`);
-  const [statusColumn, entryColumn, paidColumn] = [
+  const [statusColumn, entryColumn, creditedColumn] = [
     headers.indexOf('Status'),
     headers.indexOf('Entry type'),
-    headers.indexOf('Amount paid')
+    headers.indexOf('Amount credited')
   ];
   check(
-    statusColumn > 0 && entryColumn > 0 && paidColumn > 0,
-    '表头有 Amount paid、Status 和 Entry type',
+    statusColumn > 0 && entryColumn > 0 && creditedColumn > 0,
+    '表头有 Amount credited、Status 和 Entry type',
     headers
   );
   const cells = (page, trade) => page.js(`__q.cells(${JSON.stringify(trade)})`);
@@ -2321,8 +2338,8 @@ await section('充值记录：已退款的订单', async () => {
   );
   check(
     refunded[entryColumn] === 'Payment callback' &&
-      refunded[paidColumn] === '$19.40',
-    '它的入账方式照旧显示 Payment callback，实付金额还在',
+      refunded[creditedColumn] === '$19.40',
+    '已退款的订单仍显示支付回调和原入账金额',
     refunded
   );
   const paid = await cells(owner, 'walk_paid');
@@ -2333,11 +2350,13 @@ await section('充值记录：已退款的订单', async () => {
   );
   const pending = await cells(owner, 'walk_pending');
   check(
-    pending[statusColumn] === 'Pending' && pending[entryColumn] === '-',
-    '待支付的订单照旧显示 Pending',
+    pending[statusColumn] === 'Pending' &&
+      pending[entryColumn] === '-' &&
+      pending[creditedColumn] === '—',
+    '待支付的订单不将预计金额显示为入账金额',
     pending
   );
-  // 表格在页面的下半部分，先滚到它再截图
+  // 聚焦已退款的订单。
   await owner.js(
     `__q.row('walk_refunded').scrollIntoView({ block: 'center' })`
   );
@@ -2345,7 +2364,7 @@ await section('充值记录：已退款的订单', async () => {
   await owner.screenshot(SHOTS + '/23-topup-history-refunded.png');
 
   // 管理员看到的是所有人的订单，多一列用户和一列操作：已退款的订单没有 Complete 按钮
-  await admin.goto(WEB + '/dashboard/topup');
+  await admin.goto(WEB + '/dashboard/orders');
   await admin.wait(`!!__q.row('walk_refunded')`, '管理员的充值记录');
   const adminHeaders = await admin.js(`__q.headers()`);
   const actions = adminHeaders.indexOf('Actions');

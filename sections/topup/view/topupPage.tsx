@@ -1,194 +1,95 @@
-import { serverAuth } from '@/auth';
-import { consoleHeaders } from '@/app/lib/console-security';
-import { Breadcrumbs } from '@/components/breadcrumbs';
-import { Separator } from '@/components/ui/separator';
-import PageContainer from '@/components/layout/page-container';
-import { Card, CardContent } from '@/components/ui/card';
-import { renderQuota } from '@/utils/render';
+import Link from 'next/link';
+import { ReceiptText, Wallet, Layers3 } from 'lucide-react';
+import { LocaleText } from '@/components/locale-text';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import BillingPage from '../billing-page';
 import TopupForm from '../topup-form';
 import PaymentSection from '../payment-section';
 import PaymentSuccessIndicator from '../payment-success-indicator';
-import InviteCard from '../invite-card';
-import TransactionHistory from '../transaction-history';
-import MemberBillingNotice from '../member-billing-notice';
-import { BadgeDollarSign, CreditCard, Gift, Wallet } from 'lucide-react';
 
-const breadcrumbItems = [
-  { title: 'Dashboard', link: '/dashboard' },
-  { title: 'Topup', link: '/dashboard/topup' }
-];
+const usd = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD'
+});
 
-export default async function TopupPage({ paid }: { paid?: string }) {
-  const session = await serverAuth();
-
-  // Fetch user info (balance, etc.)
-  const userRes = await fetch(
-    process.env.NEXT_PUBLIC_API_BASE_URL + `/api/user/self`,
-    {
-      cache: 'no-store',
-      headers: consoleHeaders(session),
-      redirect: 'error'
-    }
-  );
-  const { data: userData } = await userRes.json();
-
-  // 成员账号（子用户）的余额只来自主账号的划拨。菜单里已经没有这个入口，
-  // 直接打开地址时显示说明，不显示充值、兑换码和邀请。
-  if (Number(userData?.parent_id) > 0) {
-    return (
-      <PageContainer scrollable>
-        <div className="space-y-6 pb-8">
-          <div className="space-y-2">
-            <Breadcrumbs items={breadcrumbItems} />
-            <Separator />
-          </div>
-          <MemberBillingNotice quota={userData?.quota || 0} />
-        </div>
-      </PageContainer>
-    );
-  }
-
-  const admin = [10, 100].includes(Number(session?.user?.role));
-  let rechargeAmount = 0;
-  if (admin) {
-    try {
-      const statsRes = await fetch(
-        process.env.NEXT_PUBLIC_API_BASE_URL + '/api/dashboard/stats',
-        {
-          cache: 'no-store',
-          headers: consoleHeaders(session),
-          redirect: 'error'
-        }
-      );
-      if (statsRes.ok) {
-        const stats = await statsRes.json();
-        rechargeAmount = stats?.data?.recharge_amount || 0;
-      }
-    } catch (error) {
-      console.error('Failed to load 24h recharge amount:', error);
-    }
-  }
-
+export default function TopupPage({ paid }: { paid?: string }) {
   return (
-    <PageContainer scrollable>
-      <div className="space-y-6 pb-8">
-        <div className="space-y-2">
-          <Breadcrumbs items={breadcrumbItems} />
-          <Separator />
-        </div>
-
-        {paid && <PaymentSuccessIndicator paid={paid} />}
-
-        <div
-          className={`grid gap-4 ${
-            admin ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3'
-          }`}
+    <BillingPage
+      title="Top up"
+      action={
+        <Button
+          asChild
+          variant="outline"
+          className="gap-2 rounded-lg bg-card px-3"
         >
-          <Card className="border-none bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md">
-            <CardContent className="flex items-center gap-4 p-6">
-              <div className="rounded-full bg-white/20 p-3">
-                <Wallet className="h-7 w-7 text-white" />
-              </div>
-              <div className="min-w-0">
-                <p className="mb-1 text-sm font-medium text-blue-100">
-                  Current balance
-                </p>
-                <h2
-                  className="truncate text-2xl font-bold tracking-tight"
-                  title={String(renderQuota(userData?.quota || 0))}
-                >
-                  {renderQuota(userData?.quota || 0)}
-                </h2>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center gap-4 p-6">
-              <div className="rounded-full bg-emerald-500/10 p-3">
-                <BadgeDollarSign className="h-7 w-7 text-emerald-600" />
-              </div>
-              <div className="min-w-0">
-                <p className="mb-1 text-sm font-medium text-muted-foreground">
-                  Cumulative top-ups
-                </p>
-                <h2
-                  className="truncate text-2xl font-bold tracking-tight"
-                  title={String(renderQuota(userData?.topup_quota || 0))}
-                >
-                  {renderQuota(userData?.topup_quota || 0)}
-                </h2>
-              </div>
-            </CardContent>
-          </Card>
-          {admin && (
-            <Card>
-              <CardContent className="flex min-w-0 items-center gap-4 p-6">
-                <div className="rounded-full bg-blue-500/10 p-3">
-                  <CreditCard className="h-7 w-7 text-blue-600" />
-                </div>
-                <div className="min-w-0">
-                  <p className="mb-1 text-sm font-medium text-muted-foreground">
-                    Recharge · 24h
-                  </p>
-                  <h2
-                    className="truncate text-2xl font-bold tabular-nums tracking-tight"
-                    title={`$${rechargeAmount.toLocaleString('en-US', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2
-                    })}`}
-                  >
-                    $
-                    {rechargeAmount.toLocaleString('en-US', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2
-                    })}
+          <Link href="/dashboard/orders">
+            <ReceiptText className="size-4" aria-hidden />
+            <LocaleText>Orders &amp; receipts</LocaleText>
+          </Link>
+        </Button>
+      }
+    >
+      {async ({ user, admin, quotaPerUnit, read }) => {
+        const formatBalance = (quota: number) =>
+          usd.format((quota ?? 0) / quotaPerUnit);
+        const stats = admin
+          ? await read<{ recharge_amount?: number }>('/api/dashboard/stats')
+          : null;
+        return (
+          <>
+            {paid === '1' && <PaymentSuccessIndicator />}
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)] xl:gap-6">
+              <Card className="flex min-w-0 flex-col overflow-hidden rounded-2xl shadow-sm lg:col-start-2">
+                <div className="relative isolate flex flex-1 flex-col justify-center overflow-hidden bg-gradient-to-br from-primary/5 to-primary/[0.14] p-5 sm:p-7">
+                  <Layers3
+                    aria-hidden
+                    className="absolute -right-4 -top-5 -z-10 size-44 -rotate-12 text-primary/10"
+                    strokeWidth={1.2}
+                  />
+                  <h2 className="flex items-center gap-2 text-sm font-medium">
+                    <Wallet className="size-[18px] text-primary" aria-hidden />
+                    <LocaleText>Current balance</LocaleText>
                   </h2>
+                  <p className="mt-3 break-words text-3xl font-semibold tabular-nums tracking-tight xl:text-4xl">
+                    {formatBalance(user.quota)}
+                  </p>
                 </div>
-              </CardContent>
-            </Card>
-          )}
-          <Card>
-            <CardContent className="flex items-center gap-4 p-6">
-              <div className="rounded-full bg-amber-500/10 p-3">
-                <Gift className="h-7 w-7 text-amber-600" />
-              </div>
-              <div className="min-w-0">
-                <p className="mb-1 text-sm font-medium text-muted-foreground">
-                  Cumulative bonus
-                </p>
-                <h2
-                  className="truncate text-2xl font-bold tracking-tight"
-                  title={String(renderQuota(userData?.gift_quota || 0))}
-                >
-                  {renderQuota(userData?.gift_quota || 0)}
-                </h2>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Main Grid Layout */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Column: Topup & Payment */}
-          <div className="flex flex-col gap-6 lg:col-span-7">
-            <PaymentSection />
-          </div>
-
-          {/* Right Column: Invite & Rewards */}
-          <div className="flex flex-col gap-6 lg:col-span-5">
-            <InviteCard user={userData} />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="flex flex-col gap-6 lg:col-span-7">
-            <TopupForm />
-          </div>
-        </div>
-
-        {/* Bottom Section: Transaction History */}
-        <TransactionHistory />
-      </div>
-    </PageContainer>
+                <dl className="space-y-3 p-5 text-sm sm:px-7 sm:py-6">
+                  <div className="flex flex-wrap justify-between gap-1">
+                    <dt className="text-muted-foreground">
+                      <LocaleText>Cumulative top-ups</LocaleText>
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatBalance(user.topup_quota)}
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-1">
+                    <dt className="text-muted-foreground">
+                      <LocaleText>Cumulative bonus</LocaleText>
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatBalance(user.gift_quota)}
+                    </dd>
+                  </div>
+                  {admin && (
+                    <div className="flex flex-wrap justify-between gap-1">
+                      <dt className="text-muted-foreground">
+                        <LocaleText>Recharge · 24h</LocaleText>
+                      </dt>
+                      <dd className="font-medium tabular-nums">
+                        {stats ? usd.format(stats.recharge_amount ?? 0) : '—'}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </Card>
+              <PaymentSection />
+              <TopupForm />
+            </div>
+          </>
+        );
+      }}
+    </BillingPage>
   );
 }

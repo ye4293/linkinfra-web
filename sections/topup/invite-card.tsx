@@ -1,121 +1,280 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { format } from 'date-fns';
+import { Copy, Gift, Link2, Users, UserCheck, Percent } from 'lucide-react';
+import { toast } from 'sonner';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Copy } from 'lucide-react';
-import { toast } from 'sonner';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
+import { useText } from '@/components/locale-text';
 import { useSystemConfig } from '@/hooks/use-system-config';
+import { formatQuota } from '@/lib/team';
 
-export default function InviteCard({ user }: { user?: any }) {
-  // 邀请链接落在 /sign-in，那是**前端**路由，所以必须用
-  // frontend_server_address 而不是 server_address —— 后者是后端自身地址
-  // （被用来拼 provider 回调），前后端分域部署时用它会拼出
-  // https://api.example.com/sign-in，打到 Go 服务上直接 404。
-  //
-  // 这里原先读 localStorage 的 'status'，那是上游老 React 前端的约定，
-  // 本仓库从没写入过这个 key，所以永远落到 window.location.origin 兜底 ——
-  // 兜底恰好是对的，改成读配置时才暴露出选错了字段。
+export type ReferralStats = {
+  aff_code?: string;
+  invitee_count: number;
+  paid_invitee_count: number;
+  total_commission: number;
+  commission_rate: number;
+};
+
+export type RewardHistory = {
+  total: number;
+  list: {
+    created_at: number;
+    invitee_username: string;
+    rate: number;
+    commission_quota: number;
+    status: number;
+    reversed_quota: number;
+  }[];
+};
+
+const historyLabels = [
+  'Date',
+  'Invited user',
+  'Rate',
+  'Reward',
+  'Reversed amount',
+  'Status'
+];
+
+const percent = new Intl.NumberFormat('en-US', {
+  style: 'percent',
+  maximumFractionDigits: 2
+});
+
+export default function InviteCard({
+  affCode,
+  quotaPerUnit,
+  stats,
+  history,
+  page,
+  pageSize
+}: {
+  affCode?: string;
+  quotaPerUnit: number;
+  stats: ReferralStats | null;
+  history: RewardHistory | null;
+  page: number;
+  pageSize: number;
+}) {
+  const tr = useText();
   const { frontendServerAddress } = useSystemConfig();
-  const [origin, setOrigin] = useState('');
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setOrigin(window.location.origin);
+    setMounted(true);
   }, []);
 
-  const baseUrl = (frontendServerAddress || origin).replace(/\/+$/, '');
-  const affCode = user?.aff_code || '';
-
-  // 落地页是 /sign-in（本应用没有 /register 路由；next.config.js 里为
-  // 已发出的旧链接留了 /register → /sign-in 重定向）。参数名 aff 与后端
-  // 约定一致，见 lib/aff-code.ts。
+  // 邀请链接必须落到前端的登录页。前后端分域部署时不能使用 API 地址。
+  const baseUrl = (
+    frontendServerAddress || (mounted ? window.location.origin : '')
+  ).replace(/\/+$/, '');
   const referralLink =
     baseUrl && affCode
       ? `${baseUrl}/sign-in?aff=${encodeURIComponent(affCode)}`
       : '';
+  const totalPages = Math.max(1, Math.ceil((history?.total || 0) / pageSize));
 
-  const handleCopy = () => {
-    // 邀请码还没拿到时不能复制 —— 原实现会把 aff_code 占位成字面量
-    // 'CODE'，用户复制到的是一条必然失效的链接。
-    if (!referralLink) {
-      toast.error('Referral link is not ready yet.');
-      return;
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(referralLink);
+      toast.success(tr('Referral link copied.'));
+    } catch {
+      toast.error(tr('Could not copy. Select and copy the link manually.'));
     }
-    navigator.clipboard.writeText(referralLink);
-    toast.success('Referral link copied to clipboard!');
-  };
+  }
+
+  const metrics = [
+    {
+      title: 'Total rewards',
+      value: stats && formatQuota(stats.total_commission, quotaPerUnit),
+      Icon: Gift
+    },
+    { title: 'Invited users', value: stats?.invitee_count, Icon: Users },
+    {
+      title: 'Users who topped up',
+      value: stats?.paid_invitee_count,
+      Icon: UserCheck
+    },
+    {
+      title: 'Current reward rate',
+      value: stats && percent.format(stats.commission_rate),
+      Icon: Percent
+    }
+  ];
 
   return (
-    <Card className="h-full">
-      <CardHeader className="rounded-t-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white">
-        <CardTitle className="flex items-center justify-between">
-          <span>Invite Rewards</span>
-          <span className="text-sm font-normal opacity-90">
-            Invite friends for extra rewards
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6 pt-6">
-        <div className="grid grid-cols-3 gap-4 text-center">
+    <>
+      <Card className="overflow-hidden rounded-2xl shadow-sm">
+        <div className="grid items-center gap-5 bg-gradient-to-br from-primary/5 to-primary/10 p-5 sm:p-7 xl:grid-cols-[2fr_3fr]">
           <div>
-            <div className="text-2xl font-bold text-emerald-600">$0.00</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              Available Earnings
-            </div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <Link2 className="size-5 text-primary" aria-hidden />
+              {tr('Referral link')}
+            </h2>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              {tr(
+                'Share your link with friends. Rewards from eligible top-ups go directly to your balance.'
+              )}
+            </p>
           </div>
-          <div>
-            <div className="text-2xl font-bold text-emerald-600">$0.00</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              Total Earnings
+          {affCode ? (
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <Input
+                value={referralLink}
+                readOnly
+                onFocus={(event) => event.target.select()}
+                aria-label={tr('Referral link')}
+                className="h-10 rounded-lg bg-card"
+              />
+              <Button
+                onClick={handleCopy}
+                className="h-10 gap-2 rounded-lg px-3"
+                disabled={!referralLink}
+              >
+                <Copy className="size-4" aria-hidden />
+                {tr('Copy')}
+              </Button>
             </div>
-          </div>
-          <div>
-            <div className="text-2xl font-bold text-emerald-600">0</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              Invited Users
-            </div>
-          </div>
+          ) : (
+            <p role="alert" className="text-sm text-muted-foreground">
+              {tr('Referral link unavailable.')}
+            </p>
+          )}
         </div>
-
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Referral Link</label>
-          <div className="flex gap-2">
-            <Input
-              value={referralLink}
-              readOnly
-              className="bg-muted"
-              placeholder="Loading referral link..."
-            />
-            <Button
-              onClick={handleCopy}
-              variant="secondary"
-              className="shrink-0"
-              disabled={!referralLink}
-            >
-              <Copy className="mr-2 h-4 w-4" />
-              Copy
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-2 rounded-lg bg-muted/50 p-4 text-sm text-muted-foreground">
-          <p className="mb-2 font-medium text-foreground">
-            Reward Instructions:
+        {stats ? (
+          <dl className="grid grid-cols-2 gap-6 p-5 sm:p-7 lg:grid-cols-4">
+            {metrics.map(({ title, value, Icon }) => (
+              <div key={title} className="min-w-0">
+                <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Icon className="size-4 shrink-0" aria-hidden />
+                  {tr(title)}
+                </dt>
+                <dd className="mt-2 break-words text-xl font-semibold tabular-nums tracking-tight sm:text-2xl">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p role="alert" className="p-5 text-sm text-muted-foreground">
+            {tr('Referral statistics unavailable.')}
           </p>
-          <ul className="list-inside list-disc space-y-1">
-            <li>
-              Invite friends to register, and you will receive corresponding
-              rewards after they top up.
-            </li>
-            <li>
-              Through the transfer function, reward amounts can be transferred
-              to your account balance.
-            </li>
-            <li>The more friends you invite, the more rewards you get.</li>
-          </ul>
-        </div>
-      </CardContent>
-    </Card>
+        )}
+      </Card>
+      <Card className="min-w-0 overflow-hidden rounded-2xl shadow-sm">
+        <h2 className="border-b px-5 py-5 text-lg font-semibold tracking-tight sm:px-7">
+          {tr('Reward history')}
+        </h2>
+        {!history ? (
+          <p
+            className="p-8 text-center text-sm text-muted-foreground"
+            role="alert"
+          >
+            {tr('Reward history unavailable.')}
+          </p>
+        ) : history.list.length ? (
+          <Table className="whitespace-nowrap max-lg:block max-lg:[&_tbody]:block lg:[&_td]:px-5 lg:[&_td]:py-4 [&_th]:px-5">
+            <TableHeader className="bg-muted/40 max-lg:sr-only">
+              <TableRow>
+                {historyLabels.map((title) => (
+                  <TableHead key={title}>{tr(title)}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {history.list.map((record, index) => {
+                const values = [
+                  // 首次渲染时还不知道浏览器时区，挂载后再显示本地时间。
+                  mounted
+                    ? format(
+                        new Date(record.created_at * 1000),
+                        'yyyy-MM-dd HH:mm'
+                      )
+                    : '—',
+                  record.invitee_username,
+                  percent.format(record.rate),
+                  formatQuota(record.commission_quota, quotaPerUnit),
+                  formatQuota(record.reversed_quota, quotaPerUnit),
+                  tr(
+                    record.status === 2
+                      ? 'Reversed'
+                      : record.reversed_quota > 0
+                      ? 'Partially reversed'
+                      : 'Credited'
+                  )
+                ];
+                return (
+                  <TableRow
+                    key={index}
+                    className="max-lg:grid max-lg:grid-cols-2 max-lg:gap-3 max-lg:p-5"
+                  >
+                    {values.map((value, i) => (
+                      <TableCell
+                        key={historyLabels[i]}
+                        className="tabular-nums max-lg:whitespace-normal max-lg:break-words max-lg:p-0"
+                      >
+                        <span
+                          className="mb-1 block text-xs text-muted-foreground lg:hidden"
+                          aria-hidden
+                        >
+                          {tr(historyLabels[i])}
+                        </span>
+                        {value}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        ) : (
+          <div className="flex flex-col items-center gap-3 px-5 py-12 text-sm text-muted-foreground">
+            <Gift className="size-7 text-muted-foreground/60" aria-hidden />
+            {tr(page === 1 ? 'No rewards yet.' : 'No rewards on this page.')}
+          </div>
+        )}
+        {history && (page > 1 || totalPages > 1) && (
+          <div className="flex items-center justify-end gap-3 border-t p-4 text-sm">
+            {page > 1 && (
+              <Button variant="outline" size="sm" asChild>
+                <Link
+                  href={`/dashboard/referrals?page=${Math.min(
+                    page - 1,
+                    totalPages
+                  )}`}
+                >
+                  {tr('Previous')}
+                </Link>
+              </Button>
+            )}
+            {page <= totalPages && (
+              <span>
+                {page} / {totalPages}
+              </span>
+            )}
+            {page < totalPages && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/dashboard/referrals?page=${page + 1}`}>
+                  {tr('Next')}
+                </Link>
+              </Button>
+            )}
+          </div>
+        )}
+      </Card>
+    </>
   );
 }
