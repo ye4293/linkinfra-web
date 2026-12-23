@@ -50,16 +50,15 @@ export function SourcePrice({
   if (!discount) return null;
   const { min, max } = discount;
   const fmt = priceFormats[lang].format;
-  let label = tr('List price');
-  if (min !== 1 || max !== 1) {
-    if (max <= 1) {
-      const range = (lo: number, hi: number) =>
-        lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi);
-      label =
-        lang === 'zh'
-          ? range(min * 10, max * 10) + ' 折'
-          : range((1 - max) * 100, (1 - min) * 100) + '% off';
-    } else label = (min === max ? fmt(min) : fmt(min) + '–' + fmt(max)) + '×';
+  const range = (lo: number, hi: number) =>
+    lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi);
+  let label: string;
+  if (max > 1) {
+    label = range(min, max) + '×';
+  } else if (lang === 'zh') {
+    label = min === 1 ? tr('List price') : range(min * 10, max * 10) + ' 折';
+  } else {
+    label = range((1 - max) * 100, (1 - min) * 100) + '% off';
   }
   return (
     <span

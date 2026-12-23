@@ -160,6 +160,24 @@ function selectorsFor(source: TokenSource) {
   return names;
 }
 
+const providerBrands = new Map([
+  ['openai', 'OpenAI'],
+  ['azure', 'Azure'],
+  ['aws', 'AWS'],
+  ['anthropic', 'Anthropic'],
+  ['claude', 'Claude'],
+  ['google', 'Google'],
+  ['xai', 'xAI']
+]);
+
+function providerLabel(row: TokenSource, group?: string) {
+  const provider = group || row.name;
+  return (
+    providerBrands.get(provider) ??
+    (provider === row.name ? row.display_name : provider)
+  );
+}
+
 /** Group and child choices, with the account's models aggregated at each level. */
 export function providerChoices(
   rows: TokenSource[],
@@ -170,14 +188,15 @@ export function providerChoices(
   const saved = new Set([...routing.order, ...routing.ignore]);
   for (const row of rows) {
     const group = row.provider_group;
+    const groupLabel = providerLabel(row, group);
     for (const name of selectorsFor(row)) {
       if (group && name === row.name && !saved.has(name)) continue;
       if (!choices.has(name)) {
         const label = name.startsWith('S:')
-          ? group + ' / ' + row.source
+          ? groupLabel + ' / ' + row.source
           : name.startsWith('G:')
-          ? group!
-          : row.display_name;
+          ? groupLabel
+          : providerLabel(row);
         choices.set(name, {
           name,
           display_name: label,
@@ -264,16 +283,6 @@ function mergeDiscount(
 }
 
 export function groupSources(rows: TokenSource[]): SourceGroup[] {
-  const brands = new Map(
-    Object.entries({
-      openai: 'OpenAI',
-      azure: 'Azure',
-      aws: 'AWS',
-      anthropic: 'Anthropic',
-      google: 'Google',
-      xai: 'xAI'
-    })
-  );
   const groups = new Map<string, SourceGroup>();
   const children = new Map<string, TokenSource>();
   for (const row of rows) {
@@ -281,10 +290,7 @@ export function groupSources(rows: TokenSource[]): SourceGroup[] {
     const key = group ? 'G:' + group : row.name;
     let item = groups.get(key);
     if (!item) {
-      const label = group
-        ? brands.get(group) || (group === row.name ? row.display_name : group)
-        : row.display_name;
-      item = { key, label, children: [] };
+      item = { key, label: providerLabel(row, group), children: [] };
       groups.set(key, item);
     }
     item.effective_discount = mergeDiscount(

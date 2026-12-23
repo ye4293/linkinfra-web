@@ -4,18 +4,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
-function load(file) {
+function load(file, modules = {}) {
   const compiled = ts.transpileModule(
     fs.readFileSync(path.join(__dirname, '..', file), 'utf8'),
     {
+      fileName: file,
       compilerOptions: {
         module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2020
+        target: ts.ScriptTarget.ES2020,
+        esModuleInterop: true,
+        jsx: ts.JsxEmit.ReactJSX
       }
     }
   );
   const exports = {};
-  new Function('require', 'exports', compiled.outputText)(require, exports);
+  new Function('require', 'exports', compiled.outputText)(
+    (name) => modules[name] || require(name),
+    exports
+  );
   return exports;
 }
 
@@ -223,6 +229,68 @@ test('a child selection is exclusive, scoped to its parent and survives editing'
   assert.deepEqual(choices.find(row => row.name === 'G:openai').models, ['premium', 'shared']);
   assert.ok(!choices.some(row => row.name === 'state-a'));
   assert.deepEqual(routing.unknownProviders(rows, parent), []);
+});
+
+test('Claude labels are consistent while saved routing keys stay lowercase', () => {
+  const rows = [
+    {
+      name: 'anthropic',
+      display_name: 'Anthropic',
+      provider_group: 'claude',
+      source: 'ccmax',
+      models: ['claude-a'],
+      effective_discount: { min: 0.5, max: 0.5 }
+    },
+    {
+      name: 'claude',
+      display_name: 'claude',
+      provider_group: 'claude',
+      source: 'vercel',
+      models: ['claude-b'],
+      effective_discount: { min: 1, max: 1 }
+    }
+  ];
+  const [group] = routing.groupSources(rows);
+  assert.equal(group.key, 'G:claude');
+  assert.equal(group.label, 'Claude');
+  assert.deepEqual(group.effective_discount, { min: 0.5, max: 1 });
+  const selected = routing.selectProvider(empty, 'S:claude/vercel');
+  const labels = routing.providerChoices(rows, selected);
+  assert.deepEqual(
+    labels.map((row) => row.display_name),
+    ['Claude', 'Claude / ccmax', 'Claude / vercel']
+  );
+  assert.deepEqual(routing.writeProviderRouting(selected).order, [
+    { provider_group: 'claude', source: 'vercel' }
+  ]);
+});
+
+test('source prices show zero percent off at full price in English', () => {
+  const { createElement } = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const locale = { lang: 'en' };
+  const modules = {
+    '@/components/providers/locale-provider': { useLocale: () => locale },
+    '@/locales/interface-zh.json': require('../locales/interface-zh.json'),
+    '@/components/ui/dialog': {},
+    '@/components/ui/button': {},
+    '@/lib/provider-routing': routing,
+    '@/lib/utils': load('lib/utils.ts')
+  };
+  modules['@/components/locale-text'] = load(
+    'components/locale-text.tsx',
+    modules
+  );
+  const { SourcePrice } = load('sections/token/source-picker.tsx', modules);
+  const render = (min, max = min) =>
+    renderToStaticMarkup(createElement(SourcePrice, { discount: { min, max } }));
+  assert.match(render(1), />0% off</);
+  assert.match(render(0.5), />50% off</);
+  assert.match(render(0.5, 1), />0–50% off</);
+  assert.match(render(1.2), />1.2×</);
+  locale.lang = 'zh';
+  assert.match(render(1), />原价</);
+  assert.match(render(0.5, 1), />5–10 折</);
 });
 
 test('source tree supports parent, partial, exclusions, prices and priority', () => {
