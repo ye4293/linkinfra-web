@@ -224,3 +224,47 @@ export function groupModels(rows: ModelPlazaItem[]) {
   }
   return Array.from(entries.values());
 }
+
+// 首页先展示不同供应商的代表模型，再按目录顺序补齐剩余位置。
+export function showcaseModels(grouped: ModelPlazaItem[]) {
+  const seen = new Set<string>();
+  const featured: ModelPlazaItem[] = [];
+  const rest: ModelPlazaItem[] = [];
+  for (const model of grouped) {
+    if (seen.has(model.provider)) rest.push(model);
+    else {
+      seen.add(model.provider);
+      featured.push(model);
+      if (featured.length === 8) break;
+    }
+  }
+  return featured.concat(rest).slice(0, 8);
+}
+
+// 按计费方式筛选后再合并同名模型，与模型广场的筛选结果一致。
+export function modelCollections(models: ModelPlazaItem[]) {
+  return {
+    all: groupModels(models),
+    ratio: groupModels(models.filter((model) => model.price_type === 'ratio')),
+    fixed: groupModels(models.filter((model) => model.price_type === 'fixed')),
+    duration: groupModels(
+      models.filter((model) => model.price_type === 'duration')
+    )
+  };
+}
+
+// 先匹配供应商再合并同名模型。完整 ID 或展示名优先于其他版本。
+export function searchModels(models: ModelPlazaItem[], keyword: string) {
+  const query = keyword.trim().toLowerCase();
+  if (!query) return showcaseModels(groupModels(models));
+  const matches = groupModels(
+    models.filter((model) => matchesModel(model, query))
+  );
+  const exact = matches.findIndex(
+    ({ model_name }) =>
+      model_name.toLowerCase() === query ||
+      modelTitle(model_name).toLowerCase() === query
+  );
+  if (exact > 0) matches.unshift(...matches.splice(exact, 1));
+  return matches;
+}

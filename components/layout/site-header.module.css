@@ -173,3 +173,110 @@
     padding: 10px;
   }
 }
+
+/* 首页的导航与首屏共用中性色，其余页面保留原有主题。 */
+.header[data-landing] {
+  background: color-mix(in srgb, var(--paper) 95%, transparent);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.header[data-landing] .inner {
+  max-width: 1600px;
+  height: 63px;
+  gap: 20px;
+}
+.header[data-landing] .brand {
+  font-size: 18px;
+  letter-spacing: -0.6px;
+  gap: 9px;
+}
+.header[data-landing] .brand svg {
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 9px;
+}
+.header[data-landing] .navigation a {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  border: none;
+  padding-top: 0;
+}
+.header[data-landing] .navigation a:is(:hover, [aria-current]),
+.header[data-landing] .mobile a[aria-current],
+.header[data-landing] .mobile a:hover {
+  color: var(--warm);
+}
+.header[data-landing] .actions {
+  gap: 6px;
+}
+.header[data-landing] .actions > button,
+.header[data-landing] .theme button {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+.header[data-landing] .actions > button:hover,
+.header[data-landing] .theme button:hover,
+.header[data-landing] .account a:hover {
+  background: var(--tint);
+}
+.header[data-landing] .mobileTools a,
+.header[data-landing] .account a,
+.header[data-landing] .console {
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+}
+.header[data-landing] .mobileTools a,
+.header[data-landing] .account a {
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.header[data-landing] .console {
+  color: var(--paper);
+  background: var(--ink);
+}
+.header[data-landing] .console:hover {
+  background: var(--warm);
+}
+@container (min-width: 901px) {
+  .header[data-landing] .actions::before {
+    content: '';
+    height: 18px;
+    width: 1px;
+    margin-right: 6px;
+    background: var(--line);
+  }
+}
+@container (max-width: 900px) {
+  .header[data-landing] .actions {
+    margin-left: 0;
+  }
+}
+@container (max-width: 500px) {
+  .header[data-landing] .inner {
+    height: 59px;
+    gap: 8px;
+  }
+  .header[data-landing] .console {
+    padding: 0 11px;
+  }
+}
+@container (max-width: 355px) {
+  .header[data-landing] .brand span {
+    display: none;
+  }
+}

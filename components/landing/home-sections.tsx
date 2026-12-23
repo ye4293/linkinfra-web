@@ -8,7 +8,7 @@ import {
   Copy,
   Terminal,
   KeyRound,
-  Network,
+  Layers3,
   ShieldCheck
 } from 'lucide-react';
 import { useLocale } from '@/components/providers/locale-provider';
@@ -16,6 +16,27 @@ import { useSystemConfig } from '@/hooks/use-system-config';
 import { docsHref } from '@/lib/public-navigation';
 import s from './home.module.css';
 import { ProviderLogoMark } from '@/sections/model-plaza/components/provider-logo';
+
+function CodeLine({ line }: { line: string }) {
+  return (
+    <span>
+      {line
+        .split(/("[^"]*"|\b(?:import|from|const|await|curl|print)\b)/g)
+        .map((part, index) =>
+          index % 2 === 0 ? (
+            part
+          ) : (
+            <span
+              key={index}
+              className={part.startsWith('"') ? s.string : s.keyword}
+            >
+              {part}
+            </span>
+          )
+        )}
+    </span>
+  );
+}
 
 export function HomeSections({ sampleModel }: { sampleModel: string }) {
   const { lang } = useLocale();
@@ -48,164 +69,146 @@ export function HomeSections({ sampleModel }: { sampleModel: string }) {
   }
 
   return (
-    <>
-      <section id="developers" className={s.developerSection}>
-        <div className={`${s.container} ${s.developerGrid}`}>
-          <div className={s.developerCopy}>
-            <span className={s.sectionKicker}>
-              {c('为开发者而构建', 'Built for developers')}
-            </span>
-            <h2>
-              {c('几行代码，即刻接入。', 'A few lines. You’re connected.')}
-            </h2>
-            <p>
-              {c(
-                '使用熟悉的 OpenAI SDK，配置 API 地址、密钥和模型，即可开始调用。',
-                'Use the OpenAI SDK you already know. Set your API endpoint, key, and model to make your first request.'
-              )}
-            </p>
-            <ol className={s.steps}>
-              <li>
-                <span>01</span>
-                <div>
-                  <strong>
-                    {c('创建你的 API Key', 'Create your API key')}
-                  </strong>
-                  <p>
-                    {c(
-                      '登录控制台，在令牌管理中创建密钥。',
-                      'Sign in and create a key in token management.'
-                    )}
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span>02</span>
-                <div>
-                  <strong>
-                    {c('配置接入地址与模型', 'Set your endpoint and model')}
-                  </strong>
-                  <p>
-                    {c(
-                      '设置环境变量 LINKINFRA_API_KEY，填入目录中的模型 ID。',
-                      'Set LINKINFRA_API_KEY and choose a model ID from the catalog.'
-                    )}
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span>03</span>
-                <div>
-                  <strong>
-                    {c('发送你的第一条请求', 'Make your first request')}
-                  </strong>
-                  <p>
-                    {c(
-                      '安装 SDK，运行示例，在控制台查看调用记录。',
-                      'Install the SDK, run the example, and inspect your request logs.'
-                    )}
-                  </p>
-                </div>
-              </li>
-            </ol>
+    <section id="developers" className={s.developerSection}>
+      <div className={`${s.container} ${s.developerGrid}`}>
+        <div className={s.developerCopy}>
+          <span className={s.sectionKicker}>
+            {c('开发者接入', 'For developers')}
+          </span>
+          <h2>{c('发起第一次 API 调用', 'Make your first API call')}</h2>
+          <p>
+            {c(
+              '沿用 OpenAI SDK，配置 API 地址、密钥和模型即可开始。',
+              'Use the OpenAI SDK with your API key, endpoint, and a model ID from the catalog.'
+            )}
+          </p>
+          <ol className={s.steps}>
+            <li>
+              <span>01</span>
+              <div>
+                <strong>{c('创建你的 API Key', 'Create your API key')}</strong>
+                <p>
+                  {c(
+                    '登录控制台，在令牌管理中创建密钥。',
+                    'Sign in and create a key in token management.'
+                  )}
+                </p>
+              </div>
+            </li>
+            <li>
+              <span>02</span>
+              <div>
+                <strong>
+                  {c('配置环境变量和模型', 'Configure your environment')}
+                </strong>
+                <p>
+                  {c(
+                    '设置环境变量 LINKINFRA_API_KEY，填入目录中的模型 ID。',
+                    'Set LINKINFRA_API_KEY and choose a model ID from the catalog.'
+                  )}
+                </p>
+              </div>
+            </li>
+            <li>
+              <span>03</span>
+              <div>
+                <strong>{c('运行示例', 'Run the example')}</strong>
+                <p>
+                  {c(
+                    '安装 SDK，运行示例，在控制台查看调用记录。',
+                    'Install the SDK, run the example, and inspect your request logs.'
+                  )}
+                </p>
+              </div>
+            </li>
+          </ol>
+          <div className={s.developerActions}>
             <Link href={docsHref()} className={s.primary}>
               {c('阅读接入文档', 'Read the docs')}
               <ArrowUpRight size={16} />
             </Link>
             <Link href="/getting-started" className={s.textLink}>
-              {c(
-                '第一次使用？查看新手指引',
-                'First time? Follow the setup guide'
-              )}
+              {c('新手指引', 'Setup guide')}
+              <ArrowUpRight size={15} />
             </Link>
           </div>
-          <div className={s.codeWindow}>
-            <div className={s.codeTabs}>
-              <div aria-label={c('示例语言', 'Example language')}>
-                {Object.keys(snippets).map((tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => {
-                      setCodeTab(tab);
-                      setCopied(false);
-                      setCopyError(false);
-                    }}
-                    className={codeTab === tab ? s.activeCode : ''}
-                    aria-pressed={codeTab === tab}
-                  >
-                    {tab}
-                  </button>
-                ))}
-              </div>
-              <button
-                className={s.copyButton}
-                onClick={copyCode}
-                aria-label={c('复制代码', 'Copy code')}
-              >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? c('已复制', 'Copied') : c('复制', 'Copy')}
-              </button>
-            </div>
-            <div className={s.codeFile}>
-              <span className={s.smallDot} />
-              {codeTab === 'Python'
-                ? 'quickstart.py'
-                : codeTab === 'Node.js'
-                ? 'quickstart.mjs'
-                : 'terminal.sh'}
-              <span>{c('兼容 OpenAI 协议', 'OpenAI-compatible')}</span>
-            </div>
-            <pre
-              className={s.codeBody}
-              tabIndex={0}
-              aria-label={c('API 接入示例代码', 'API integration example code')}
-            >
-              <code>
-                {snippets[codeTab].split('\n').map((line, i) => (
-                  <span className={s.codeLine} key={i}>
-                    <span aria-hidden="true">{i + 1}</span>
-                    <span
-                      className={
-                        line.includes('base_url') ||
-                        line.includes('baseURL') ||
-                        line.includes('curl ')
-                          ? s.highlightLine
-                          : ''
-                      }
-                    >
-                      {line || ' '}
-                    </span>
-                  </span>
-                ))}
-              </code>
-            </pre>
-            <div className={s.codeFooter}>
-              <Terminal size={13} />
-              <code>
-                {codeTab === 'Python'
-                  ? 'pip install openai'
-                  : codeTab === 'Node.js'
-                  ? 'npm install openai'
-                  : c(
-                      '在终端运行 · 先设置 API Key 环境变量',
-                      'Run in terminal · set your API key environment variable first'
-                    )}
-              </code>
-            </div>
-            <span className={s.copyFeedback} role="status">
-              {copyError
-                ? c(
-                    '复制失败，请手动选择代码复制。',
-                    'Copy failed. Please select and copy the code manually.'
-                  )
-                : copied
-                ? c('代码已复制', 'Code copied')
-                : ''}
-            </span>
-          </div>
         </div>
-      </section>
-    </>
+        <div className={s.codeWindow}>
+          <div className={s.codeTabs}>
+            <div aria-label={c('示例语言', 'Example language')}>
+              {Object.keys(snippets).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => {
+                    setCodeTab(tab);
+                    setCopied(false);
+                    setCopyError(false);
+                  }}
+                  className={codeTab === tab ? s.activeCode : ''}
+                  aria-pressed={codeTab === tab}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            <button
+              className={s.copyButton}
+              onClick={copyCode}
+              aria-label={c('复制代码', 'Copy code')}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              {copied ? c('已复制', 'Copied') : c('复制', 'Copy')}
+            </button>
+          </div>
+          <div className={s.codeFile}>
+            <span className={s.smallDot} />
+            {codeTab === 'Python'
+              ? 'quickstart.py'
+              : codeTab === 'Node.js'
+              ? 'quickstart.mjs'
+              : 'terminal.sh'}
+            <span>{c('兼容 OpenAI 协议', 'OpenAI-compatible')}</span>
+          </div>
+          <pre
+            className={s.codeBody}
+            tabIndex={0}
+            aria-label={c('API 接入示例代码', 'API integration example code')}
+          >
+            <code>
+              {snippets[codeTab].split('\n').map((line, i) => (
+                <span className={s.codeLine} key={i}>
+                  <span aria-hidden="true">{i + 1}</span>
+                  <CodeLine line={line || ' '} />
+                </span>
+              ))}
+            </code>
+          </pre>
+          <div className={s.codeFooter}>
+            <Terminal size={13} />
+            <code>
+              {codeTab === 'Python'
+                ? 'pip install openai'
+                : codeTab === 'Node.js'
+                ? 'npm install openai'
+                : c(
+                    '在终端运行 · 先设置 API Key 环境变量',
+                    'Run in terminal · set your API key environment variable first'
+                  )}
+            </code>
+          </div>
+          <span className={s.copyFeedback} role="status">
+            {copyError
+              ? c(
+                  '复制失败，请手动选择代码复制。',
+                  'Copy failed. Please select and copy the code manually.'
+                )
+              : copied
+              ? c('代码已复制', 'Code copied')
+              : ''}
+          </span>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -214,36 +217,36 @@ export function HomeFeatures() {
   const c = (cn: string, en: string) => (lang === 'zh' ? cn : en);
   const features = [
     {
-      title: c('统一模型接口', 'Models, connected'),
+      title: c('统一模型接口', 'One model API'),
       text: c(
-        '通过熟悉的 API 接入平台模型，快速切换，减少重复集成。',
-        'Access models through a familiar API. Switch easily and spend less time on integration.'
+        '使用统一的 API 地址和密钥，切换模型时只需更换模型 ID。',
+        'Keep your endpoint and API key. Change the model ID to try a different model.'
       ),
       href: '/model-plaza',
       action: c('浏览模型', 'Browse models')
     },
     {
-      title: c('清晰透明的价格', 'Transparent pricing'),
+      title: c('按量计费', 'Usage-based pricing'),
       text: c(
-        '输入、输出与分组价格清晰可查，按实际用量付费。',
+        '比较输入与输出价格，查看每个模型的计费方式和分组价格。',
         'Compare input, output, and group pricing. Pay for what you use.'
       ),
       href: '/model-plaza',
       action: c('比较价格', 'Compare pricing')
     },
     {
-      title: c('可观测的每次调用', 'Visibility into every call'),
+      title: c('用量与调用记录', 'Usage and request logs'),
       text: c(
-        '查看用量、调用日志与已采集的模型指标，了解应用运行情况。',
-        'Understand your application with usage, request logs, and observed model metrics.'
+        '按模型查看用量趋势，结合调用记录排查请求异常。',
+        'Track usage by model and check request logs to troubleshoot errors.'
       ),
       href: '/dashboard/statistics',
       action: c('查看用量', 'Explore usage')
     },
     {
-      title: c('掌握密钥与额度', 'Your keys, your control'),
+      title: c('密钥与额度管理', 'API keys and quotas'),
       text: c(
-        '为不同应用管理独立密钥，在控制台统一配置与管理额度。',
+        '为每个应用创建独立密钥，在控制台分别设置可用额度。',
         'Manage separate keys for your applications and control quotas from one dashboard.'
       ),
       href: '/dashboard/token',
@@ -253,56 +256,74 @@ export function HomeFeatures() {
   return (
     <section
       id="platform"
-      className={`${s.container} ${s.featureGrid}`}
-      aria-label={c('平台能力', 'Platform capabilities')}
+      className={s.platform}
+      aria-labelledby="platform-heading"
     >
-      {features.map((feature, index) => (
-        <article key={feature.title}>
-          <div className={s.featureVisual} aria-hidden="true">
-            {index === 0 ? (
-              <div className={s.providerDiagram}>
-                <ProviderLogoMark provider="Anthropic" size={26} />
-                <span />
-                <Network size={32} />
-                <span />
-                <ProviderLogoMark provider="Zhipu" size={26} />
+      <div className={s.container}>
+        <span className={s.sectionKicker}>{c('平台能力', 'Platform')}</span>
+        <h2 id="platform-heading">
+          {c('从模型接入到用量管理', 'Manage models, usage, and access')}
+        </h2>
+        <div className={s.featureGrid}>
+          {features.map((feature, index) => (
+            <article key={feature.title}>
+              <div className={s.featureCopy}>
+                <h3>{feature.title}</h3>
+                <p>{feature.text}</p>
+                <Link href={feature.href} className={s.textLink}>
+                  {feature.action}
+                  <ArrowUpRight size={15} />
+                </Link>
               </div>
-            ) : index === 1 ? (
-              <div className={s.priceDiagram}>
-                <span>
-                  INPUT <i />
-                </span>
-                <span>
-                  OUTPUT <i />
-                </span>
-                <span>
-                  TOKENS <i />
-                </span>
+              <div className={s.featureVisual} aria-hidden="true">
+                {index === 0 ? (
+                  <div className={s.providerDiagram}>
+                    <Layers3 size={26} />
+                    {['Anthropic', 'OpenAI', 'Google', 'DeepSeek'].map(
+                      (provider) => (
+                        <ProviderLogoMark
+                          key={provider}
+                          provider={provider}
+                          size={22}
+                        />
+                      )
+                    )}
+                  </div>
+                ) : index === 1 ? (
+                  <div className={s.priceDiagram}>
+                    <span>
+                      INPUT <i />
+                    </span>
+                    <span>
+                      OUTPUT <i />
+                    </span>
+                    <span>
+                      TOKENS <i />
+                    </span>
+                  </div>
+                ) : index === 2 ? (
+                  <svg viewBox="0 0 240 80" className={s.monitorDiagram}>
+                    <path
+                      d="M0 65H240M0 40H240M0 15H240"
+                      className={s.chartGrid}
+                    />
+                    <path
+                      d="M0 51H30L42 39L54 49H75L89 20L104 59L116 40H147L164 28L178 42H210L226 32H240"
+                      className={s.chartLine}
+                    />
+                  </svg>
+                ) : (
+                  <div className={s.keyDiagram}>
+                    <KeyRound size={23} />
+                    <span>sk-••••••••••••</span>
+                    <ShieldCheck size={18} />
+                  </div>
+                )}
               </div>
-            ) : index === 2 ? (
-              <svg viewBox="0 0 240 80" className={s.monitorDiagram}>
-                <path d="M0 65H240M0 40H240M0 15H240" className={s.chartGrid} />
-                <path
-                  d="M0 51H30L42 39L54 49H75L89 20L104 59L116 40H147L164 28L178 42H210L226 32H240"
-                  className={s.chartLine}
-                />
-              </svg>
-            ) : (
-              <div className={s.keyDiagram}>
-                <KeyRound size={23} />
-                <span>sk-••••••••••••</span>
-                <ShieldCheck size={18} />
-              </div>
-            )}
-          </div>
-          <h3>{feature.title}</h3>
-          <p>{feature.text}</p>
-          <Link href={feature.href} className={s.textLink}>
-            {feature.action}
-            <ArrowUpRight size={13} />
-          </Link>
-        </article>
-      ))}
+            </article>
+          ))}
+        </div>
+      </div>
     </section>
   );
 }

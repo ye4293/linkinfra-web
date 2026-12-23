@@ -13,7 +13,11 @@ const logoMap: Record<string, string> = {
   Moonshot: '/providers/moonshot.svg',
   Mistral: '/providers/mistral-color.svg',
   Meta: '/providers/meta-color.svg',
-  Groq: '/providers/groq.svg'
+  Groq: '/providers/groq.svg',
+  Azure: '/providers/azure-color.svg',
+  Flux: '/providers/flux.svg',
+  MiniMax: '/providers/minimax-color.svg',
+  MiMo: '/providers/xiaomimimo.svg'
 };
 
 interface ProviderLogoMarkProps {
