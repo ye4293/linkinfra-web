@@ -148,12 +148,6 @@ export const navItems: NavGroup[] = [
       },
       { title: 'Keys', href: '/dashboard/token', icon: 'key', roles: allRoles },
       {
-        title: 'Access tokens',
-        href: '/dashboard/access-tokens',
-        icon: 'accessToken',
-        roles: allRoles
-      },
-      {
         title: 'Images',
         href: '/dashboard/image',
         icon: 'images',
@@ -214,6 +208,12 @@ export const navItems: NavGroup[] = [
         title: 'Security',
         href: '/dashboard/security',
         icon: 'shield',
+        roles: allRoles
+      },
+      {
+        title: 'Access tokens',
+        href: '/dashboard/access-tokens',
+        icon: 'accessToken',
         roles: allRoles
       }
     ]

@@ -122,7 +122,7 @@ await section('普通用户：现有页面照常', async () => {
   const items = await user.js('__q.nav()');
   check(
     items.join('|') ===
-      'Dashboard|Usage|Statistics|Playground|Keys|Access tokens|Images|Videos|Top up|Orders & receipts|Referrals|Profile|Security|Getting started|API docs',
+      'Dashboard|Usage|Statistics|Playground|Keys|Images|Videos|Top up|Orders & receipts|Referrals|Profile|Security|Access tokens|Getting started|API docs',
     '侧栏有财务入口，没有 Team',
     items
   );

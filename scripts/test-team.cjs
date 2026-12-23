@@ -170,6 +170,15 @@ test('before the profile is read the team entry follows the hint, afterwards the
 
 const { navItems, isCurrentLink } = load('constants/data.ts');
 
+test('personal access tokens belong to Account and API keys belong to Build', () => {
+  const groupsFor = (href) =>
+    navItems
+      .filter((group) => group.items.some((item) => item.href === href))
+      .map((group) => group.title);
+  assert.deepEqual(groupsFor('/dashboard/access-tokens'), ['Account']);
+  assert.deepEqual(groupsFor('/dashboard/token'), ['Build']);
+});
+
 test('console links have a real destination and a unique selected item', () => {
   const links = navItems.flatMap((group) => group.items);
   const active = (path) =>

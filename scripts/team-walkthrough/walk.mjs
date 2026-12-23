@@ -1136,7 +1136,7 @@ await section('成员账号：没有充值和团队的入口', async () => {
   );
   check(
     items.join('|') ===
-      'Dashboard|Usage|Statistics|Playground|Keys|Access tokens|Images|Videos|Profile|Security|Getting started|API docs',
+      'Dashboard|Usage|Statistics|Playground|Keys|Images|Videos|Profile|Security|Access tokens|Getting started|API docs',
     '成员可以使用概览、开发、账户和帮助菜单',
     items
   );
