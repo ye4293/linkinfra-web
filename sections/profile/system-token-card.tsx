@@ -181,9 +181,9 @@ export function SystemTokenCard() {
                 {tr('Personal access tokens')}
               </CardTitle>
               <CardDescription className="leading-relaxed">
-                {tr(
-                  'Authenticate scripts and integrations with the console API.'
-                )}
+                {lang === 'zh'
+                  ? '供脚本读取普通控制台数据。个人访问令牌不能用于需要 MFA 的操作。'
+                  : 'For scripts that read standard console data. Personal tokens cannot authorize operations that require MFA.'}
               </CardDescription>
             </div>
           </div>

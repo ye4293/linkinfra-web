@@ -15,6 +15,8 @@ interface IUser extends DefaultUser {
   email?: string | null;
   role?: number;
   accessToken?: string;
+  consoleSession?: string;
+  loginProof?: string;
   /** 所属主账号的 id；主账号自己是 0。只在登录时写入。 */
   parentId?: number;
 }

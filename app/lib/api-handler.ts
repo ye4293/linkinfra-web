@@ -1,4 +1,5 @@
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders, sameOrigin } from './console-security';
 import { NextRequest } from 'next/server';
 
 interface ApiHandlerOptions {
@@ -24,11 +25,9 @@ export class ApiHandler {
   }
 
   private async getAuthHeaders() {
-    const session = await auth();
+    const session = await serverAuth();
     if (!session?.user?.accessToken) return {};
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${session.user.accessToken}`
-    };
+    const headers = consoleHeaders(session);
     if (session.user.id) {
       headers['Ezlinkai-User'] = String(session.user.id);
     }
@@ -37,7 +36,20 @@ export class ApiHandler {
 
   private async handleRequest(req: NextRequest, method: string) {
     try {
+      if (this.requireAuth && !sameOrigin(req)) {
+        return Response.json(
+          { success: false, message: 'Forbidden' },
+          { status: 403 }
+        );
+      }
       let endpoint = this.endpoint;
+      if (
+        /^\/api\/(user|token|option|group|group-config|dashboard|channel|image|video|log)$/.test(
+          endpoint
+        )
+      ) {
+        endpoint += '/';
+      }
 
       // 处理路由参数
       if (this.useParams) {
@@ -59,6 +71,17 @@ export class ApiHandler {
 
       const authHeaders = this.requireAuth ? await this.getAuthHeaders() : {};
       const headers = new Headers();
+      const challenge = req.headers.get('x-turnstile-token');
+      if (
+        challenge &&
+        [
+          '/api/verification',
+          '/api/user/register',
+          '/api/reset_password'
+        ].includes(this.endpoint)
+      ) {
+        headers.set('X-Turnstile-Token', challenge);
+      }
       const isMetrics = this.endpoint.startsWith('/api/model-plaza/metrics/');
       if (isMetrics && req.headers.get('if-none-match')) {
         headers.set('if-none-match', req.headers.get('if-none-match')!);
@@ -73,9 +96,10 @@ export class ApiHandler {
       const fetchOptions: RequestInit = {
         method,
         headers,
-        redirect: 'follow'
+        redirect: 'error'
       };
-      if (isMetrics || this.noStore) fetchOptions.cache = 'no-store';
+      if (this.requireAuth || isMetrics || this.noStore || method !== 'GET')
+        fetchOptions.cache = 'no-store';
 
       // 只对非 GET 请求处理请求体
       if (method !== 'GET') {
@@ -93,7 +117,7 @@ export class ApiHandler {
       const responseHeaders = new Headers({
         'Content-Type': 'application/json'
       });
-      if (this.noStore)
+      if (this.requireAuth || this.noStore)
         responseHeaders.set('Cache-Control', 'private, no-store');
       if (isMetrics) {
         responseHeaders.set(
@@ -116,9 +140,7 @@ export class ApiHandler {
           }),
           {
             status: response.status,
-            headers: this.noStore
-              ? responseHeaders
-              : { 'Content-Type': 'application/json' }
+            headers: responseHeaders
           }
         );
       }
@@ -129,19 +151,9 @@ export class ApiHandler {
         headers: responseHeaders
       });
     } catch (error) {
-      if (process.env.NODE_ENV === 'development') {
-        process.stderr.write(
-          `API Handler Error: ${
-            error instanceof Error
-              ? error.stack ?? error.message
-              : String(error)
-          }\n`
-        );
-      }
       return new Response(
         JSON.stringify({
-          error: 'Internal Server Error',
-          details: error instanceof Error ? error.message : 'Unknown error'
+          error: 'Internal Server Error'
         }),
         {
           status: 500,

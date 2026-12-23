@@ -19,7 +19,7 @@ import { useAccountAccess } from '@/hooks/use-account-access';
 export function UserNav() {
   const tr = useText();
   const { data: session, status } = useSession();
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   // 成员账号（子用户）不能充值，不显示充值入口
   const { isMember } = useAccountAccess();
 
@@ -76,6 +76,11 @@ export function UserNav() {
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link href="/dashboard/profile">{t.userMenu.profile}</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href="/dashboard/security">
+              {lang === 'zh' ? '安全设置' : 'Security'}
+            </Link>
           </DropdownMenuItem>
           {!isMember && (
             <DropdownMenuItem asChild>

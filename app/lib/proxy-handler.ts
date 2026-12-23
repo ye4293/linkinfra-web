@@ -1,4 +1,5 @@
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders, sameOrigin } from './console-security';
 import { NextRequest } from 'next/server';
 
 /**
@@ -12,11 +13,15 @@ export function createProxyGet(buildPath: (id: string) => string) {
   ) {
     try {
       const { id } = await params;
-      const session = await auth();
+      if (!sameOrigin(req)) return new Response(null, { status: 403 });
+      const session = await serverAuth();
       if (!session?.user?.accessToken) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401,
-          headers: { 'Content-Type': 'application/json' }
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'private, no-store'
+          }
         });
       }
 
@@ -26,9 +31,7 @@ export function createProxyGet(buildPath: (id: string) => string) {
         url.searchParams.set(key, value);
       });
 
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${session.user.accessToken}`
-      };
+      const headers = consoleHeaders(session);
       if (session.user.id) {
         headers['Ezlinkai-User'] = String(session.user.id);
       }
@@ -36,7 +39,8 @@ export function createProxyGet(buildPath: (id: string) => string) {
       const response = await fetch(url.toString(), {
         method: 'GET',
         headers,
-        redirect: 'follow'
+        redirect: 'error',
+        cache: 'no-store'
       });
 
       if (!response.ok) {
@@ -49,7 +53,10 @@ export function createProxyGet(buildPath: (id: string) => string) {
           }),
           {
             status: response.status,
-            headers: { 'Content-Type': 'application/json' }
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'private, no-store'
+            }
           }
         );
       }
@@ -57,17 +64,22 @@ export function createProxyGet(buildPath: (id: string) => string) {
       const data = await response.json();
       return new Response(JSON.stringify(data), {
         status: 200,
-        headers: { 'Content-Type': 'application/json' }
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'private, no-store'
+        }
       });
     } catch (error) {
       return new Response(
         JSON.stringify({
-          error: 'Internal Server Error',
-          details: error instanceof Error ? error.message : 'Unknown error'
+          error: 'Internal Server Error'
         }),
         {
           status: 500,
-          headers: { 'Content-Type': 'application/json' }
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'private, no-store'
+          }
         }
       );
     }

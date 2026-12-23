@@ -854,7 +854,7 @@ export default function ChannelForm() {
 
   // 通用的Vertex AI JSON文件上传处理
   const handleVertexAiFileUpload = async (files: File[]) => {
-    console.log('📁 handleVertexAiFileUpload called with files:', files);
+
     if (files.length === 0) {
       console.log('⚠️ No files provided');
       return;
@@ -1381,12 +1381,7 @@ export default function ChannelForm() {
       if (isAggregateMode) {
         // --- 1. 密钥聚合模式 ---
         console.log('=== 执行路径：密钥聚合模式 ===');
-        console.log('准备发送的参数:', {
-          name: values.name,
-          keyCount: keys.length,
-          keyPreview:
-            keys.slice(0, 2).join(', ') + (keys.length > 2 ? '...' : '')
-        });
+
 
         if (keys.length === 0) {
           throw new Error('Enter at least one valid key.');
@@ -1507,10 +1502,7 @@ export default function ChannelForm() {
       } else {
         // --- 3. 单个创建/编辑模式 ---
         console.log('=== 执行路径：单个创建/编辑模式 ===');
-        console.log(
-          'channelData?.multi_key_info:',
-          (channelData as any)?.multi_key_info
-        );
+
 
         const isExistingMultiKey = (channelData as any)?.multi_key_info
           ?.is_multi_key;
@@ -1553,7 +1545,6 @@ export default function ChannelForm() {
           })
         };
 
-        console.log('最终发送的params:', params);
 
         const res = await fetch(`/api/channel`, {
           method: (channelData as any)?.id ? 'PUT' : 'POST',

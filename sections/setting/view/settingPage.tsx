@@ -462,6 +462,7 @@ export default function SettingPage() {
 
   // ==================== 保存飞书设置 ====================
   const handleSaveFeishu = async () => {
+    if (!feishuWebhookUrls.trim() && !window.confirm('Remove all saved webhooks?')) return;
     setIsLoading(true);
     try {
       const response = await fetch('/api/option', {
@@ -477,6 +478,7 @@ export default function SettingPage() {
         throw new Error('Failed to save Feishu webhook');
       }
 
+      setFeishuWebhookUrls('');
       toast.success('Feishu webhook settings saved.');
     } catch (error) {
       console.error('Save Feishu error:', error);
@@ -1164,7 +1166,7 @@ export default function SettingPage() {
                   id="feishu-webhook"
                   value={feishuWebhookUrls}
                   onChange={(e) => setFeishuWebhookUrls(e.target.value)}
-                  placeholder="One webhook URL per line, e.g.:&#10;https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx&#10;https://open.feishu.cn/open-apis/bot/v2/hook/yyyyyyyy"
+                  placeholder="Saved URLs are hidden. Enter replacements, one per line:&#10;https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx&#10;https://open.feishu.cn/open-apis/bot/v2/hook/yyyyyyyy"
                   className="h-32 font-mono text-sm"
                 />
                 <p className="text-sm text-muted-foreground">

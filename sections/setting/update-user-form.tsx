@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import * as z from 'zod';
-import { getSession, useSession } from 'next-auth/react';
+import { getSession, signOut } from 'next-auth/react';
 import { Button } from '@/components/ui/button';
 import {
   Form,
@@ -26,6 +26,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserSelf } from '@/lib/types/user';
 import { toast } from 'sonner';
+import { LogoutEverywhere, SecuritySettingsLink } from '@/components/mfa-gate';
 import { SystemTokenCard } from '@/sections/profile/system-token-card';
 
 const formSchema = z
@@ -56,7 +57,6 @@ interface ParamsOption extends Partial<UserSelf> {
 
 export default function UpdateUserForm() {
   const router = useRouter();
-  const { update: updateSession } = useSession();
 
   const [session, setSession] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -199,14 +199,12 @@ export default function UpdateUserForm() {
       body: JSON.stringify(params),
       credentials: 'include'
     });
-    const { success, message, data } = await res.json();
+    const { success, message } = await res.json();
     if (success) {
-      // 改密码后后端会换掉 access token，旧的立即失效；用返回的新 token 更新登录状态。
-      if (data?.access_token) {
-        await updateSession({ accessToken: data.access_token });
+      if (params.password) {
+        await signOut({ callbackUrl: '/sign-in' });
+        return;
       }
-      form.setValue('password', '');
-      form.setValue('original_password', '');
       router.push('/dashboard/setting');
       router.refresh();
       toast.success('Updated.');
@@ -217,7 +215,9 @@ export default function UpdateUserForm() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      <SecuritySettingsLink />
       <SystemTokenCard />
+      <LogoutEverywhere />
       <Card className="rounded-xl border bg-card">
         <CardHeader className="pb-4">
           <CardTitle className="text-lg font-semibold">Profile</CardTitle>
@@ -293,9 +293,8 @@ export default function UpdateUserForm() {
                         />
                       </FormControl>
                       <p className="text-sm text-muted-foreground">
-                        Signed up with GitHub or Google and never set a
-                        password? Use &quot;Forgot password&quot; on the sign-in
-                        page instead.
+                        If you signed up with GitHub or Google and have never
+                        set a password, contact support to verify your identity.
                       </p>
                       <FormMessage />
                     </FormItem>

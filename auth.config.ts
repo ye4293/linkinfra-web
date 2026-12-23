@@ -1,4 +1,5 @@
-import { NextAuthConfig } from 'next-auth';
+import type { NextAuthConfig } from 'next-auth';
+import type { JWT } from 'next-auth/jwt';
 import CredentialProvider from 'next-auth/providers/credentials';
 import GithubProvider from 'next-auth/providers/github';
 import GoogleProvider from 'next-auth/providers/google';
@@ -62,21 +63,18 @@ function oauthLoginHeaders(): Record<string, string> {
   }
   return headers;
 }
-// import { JWT } from 'next-auth/jwt';
 
-// 首先在文件顶部添加类型定义
-// interface UserData {
-//   id: string | number;
-//   username: string;
-//   display_name: string;
-//   email: string;
-//   role: string | number;
-// }
-
-// 扩展 Account 类型
 interface ExtendedAccount extends Account {
-  userData?: Record<string, string | number>;
-  accessToken?: string;
+  userData?: {
+    id: number;
+    username: string;
+    display_name: string;
+    email: string;
+    role: number;
+    access_token: string;
+    parent_id: number;
+    login_proof?: string;
+  };
 }
 
 // 扩展 User 类型
@@ -88,60 +86,48 @@ interface User extends NextAuthUser {
   parentId?: number;
 }
 
-// 扩展 JWT 类型
-// interface JWT {
-//   id: string;
-//   username: string;
-//   name?: string | null;
-//   display_name?: string;
-//   email?: string | null;
-//   role?: number;
-// }
+const maxSessionAge = 12 * 60 * 60;
 
-// 扩展 Session 类型
-// interface ExtendedSession extends Session {
-//   user: {
-//     id: string;
-//     username: string;
-//     name?: string | null;
-//     email?: string | null;
-//     role?: number;
-//     accessToken?: string;
-//   };
-// }
+function validConsoleToken(token: JWT) {
+  if (
+    !token.consoleSession ||
+    !token.accessToken ||
+    typeof token.consoleLoginTime !== 'number'
+  )
+    return null;
+  const age = Date.now() - token.consoleLoginTime;
+  return age >= 0 && age < maxSessionAge * 1000 ? token : null;
+}
 
-export async function createAuthConfig(): Promise<NextAuthConfig> {
+export async function createAuthConfig(
+  internal = false
+): Promise<NextAuthConfig> {
   const oauth = await getOAuthProviderConfig();
   return {
     providers: [
       GithubProvider({
         clientId: oauth.githubId,
         clientSecret: oauth.githubSecret,
+        checks: ['pkce', 'state'],
         // GitHub now includes the RFC 9207 `iss` parameter in OAuth callbacks.
         // @auth/core 0.39's built-in GitHub provider does not declare it, so the
         // strict callback validator rejects an otherwise valid response with
         // `unexpected "iss" response parameter value`.
         issuer: 'https://github.com/login/oauth'
-        // authorization: {
-        //   url: 'https://github.com/login/oauth/authorize'
-        // }
       }),
       GoogleProvider({
         clientId: oauth.googleId,
-        clientSecret: oauth.googleSecret
+        clientSecret: oauth.googleSecret,
+        checks: ['pkce', 'state', 'nonce']
       }),
       CredentialProvider({
         credentials: {
-          // email: {
-          //   type: 'email'
-          // },
           username: { label: 'Username', type: 'text', placeholder: 'jsmith' },
           password: {
             type: 'password'
           }
         },
-        async authorize(credentials, req) {
-          // console.log('credentials', credentials);
+        async authorize(credentials) {
           const { username, password } = credentials;
           const params = {
             username,
@@ -152,62 +138,15 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
             process.env.NEXT_PUBLIC_API_BASE_URL + '/api/user/login',
             {
               method: 'POST',
+              redirect: 'error',
+              cache: 'no-store',
               body: JSON.stringify(params),
               headers: { 'Content-Type': 'application/json' }
             }
           );
           const userLogin = await res.json();
-          console.log('Credentials login', res, res.headers.get('set-cookie'));
-          console.log('----userLogin----', userLogin);
           if (!userLogin?.success) return null;
-          // console.log('userLogin', userLogin)
-          // console.log('res', res.json())
-          // console.log('---res.headers---', res.headers)
-          // console.log("---res.headers.get('set-cookie')---", res.headers.get('set-cookie'))
-
-          // const apiCookies = res.headers.get('set-cookie')?.split(';');
-          // let _session = '';
-          // let _path = '';
-          // let _expires = '';
-          // let _maxAge = '';
-          // apiCookies &&
-          //   apiCookies.forEach((item) => {
-          //     if (item.includes('session')) {
-          //       _session = item.split('=')[1];
-          //     }
-          //     if (item.includes('Path')) {
-          //       _path = item.split('=')[1];
-          //     }
-          //     if (item.includes('Expires')) {
-          //       _expires = item.split('=')[1];
-          //     }
-          //     if (item.includes('Max-Age')) {
-          //       _maxAge = item.split('=')[1];
-          //     }
-          //   });
-          // // console.log(_session, _path, _expires, _maxAge)
-          // // console.log('---cookies---', cookies())
-          // cookies().set({
-          //   name: 'session',
-          //   value: _session,
-          //   httpOnly: true,
-          //   path: '/'
-          // });
-          // // 设置角色
-          // cookies().set({
-          //   name: 'role',
-          //   value: userLogin.data.role,
-          //   httpOnly: true,
-          //   path: '/'
-          // });
-
-          // const loginData = await res.json()
-          // console.log('loginData', loginData)
-          const user = {
-            // id: '1',
-            // name: 'John',
-            // email: credentials?.email as string,
-            // username: credentials?.username as string,
+          return {
             id: userLogin.data.id,
             username: userLogin.data.username,
             display_name: userLogin.data.display_name,
@@ -216,42 +155,22 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
             accessToken: userLogin.data.access_token,
             // 所属主账号的 id，主账号自己是 0。成员账号（子用户）据此隐藏充值和团队管理的入口。
             parentId: toParentId(userLogin.data.parent_id)
-            // password: credentials?.password as string,
-            // 'set-cookie': res.headers.get('set-cookie'),
-            // ...loginData.data
           };
-          // console.log('-----user----', user)
-          if (user) {
-            // Any object returned will be saved in `user` property of the JWT
-            return user;
-          } else {
-            // If you return null then an error will be displayed advising the user to check their details.
-            return null;
-
-            // You can also Reject this callback with an Error thus the user will be sent to the error page with the error message as a query parameter
-          }
         }
       })
     ],
     session: {
       // 使用JWT来管理会话
       strategy: 'jwt',
-      maxAge: 30 * 24 * 60 * 60, // 30 days
-      updateAge: 24 * 60 * 60 // 24 hours
+      maxAge: maxSessionAge
     },
     jwt: {
-      maxAge: 30 * 24 * 60 * 60 // 30 天
+      maxAge: maxSessionAge
     },
     callbacks: {
       async signIn({ user, account, profile }) {
-        // console.log('----user---', user)
-        // console.log('----account---', account)
-        // console.log('----profile---', profile)
         // 处理 GitHub 登录成功后的回调
         if (account?.provider === 'github') {
-          console.log('-----github user****', user);
-          // 可以在这里添加任何额外的逻辑，例如记录用户信息或进行其他验证
-          // console.log('GitHub login successful:', user);
           // 不能把 user 原样发出去当身份：user.id 是 next-auth 每次登录随机生成
           // 的，GitHub 的账号 ID 在 account.providerAccountId 里。请求体的组装
           // 见 lib/oauth-login-payload.ts。
@@ -262,61 +181,23 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
           });
           const res = await fetch(withAffCode('/api/github/login'), {
             method: 'POST',
+            redirect: 'error',
+            cache: 'no-store',
             body: JSON.stringify(params),
             headers: oauthLoginHeaders()
           });
 
-          console.log('GitHub login', res, res.headers.get('set-cookie'));
-
           const userInfo = await res.json();
           if (!userInfo.success) return false;
 
-          // const apiCookies = res.headers.get('set-cookie')?.split(';');
-          // console.log('apiCookies', apiCookies);
-          // let _session = '';
-          // let _path = '';
-          // let _expires = '';
-          // let _maxAge = '';
-          // apiCookies &&
-          //   apiCookies.forEach((item) => {
-          //     if (item.includes('session')) {
-          //       _session = item.split('=')[1];
-          //     }
-          //     if (item.includes('Path')) {
-          //       _path = item.split('=')[1];
-          //     }
-          //     if (item.includes('Expires')) {
-          //       _expires = item.split('=')[1];
-          //     }
-          //     if (item.includes('Max-Age')) {
-          //       _maxAge = item.split('=')[1];
-          //     }
-          //   });
-          // cookies().set({
-          //   name: 'session',
-          //   value: _session,
-          //   httpOnly: true,
-          //   path: '/'
-          // });
-          // // 设置角色
-          // cookies().set({
-          //   name: 'role',
-          //   value: userInfo?.data?.role,
-          //   // value: '1',
-          //   httpOnly: true,
-          //   path: '/'
-          // });
+          (account as ExtendedAccount).userData = {
+            ...userInfo.data,
+            login_proof: userInfo.login_proof
+          };
 
-          // 返回从后端 API 获取的用户数据
-          (account as ExtendedAccount).userData = { ...userInfo.data };
-          // account = { ...account, role: 1 }
-          // console.log('*****account*****', account)
-          // user = { ...user, ...userInfo.data }
           return true; // 返回 true 以允许登录
         }
         if (account?.provider === 'google') {
-          console.log('-----google user****', user);
-
           // 理由同上面的 GitHub 分支
           const params = await resolveOAuthLoginPayload({
             user,
@@ -325,42 +206,41 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
           });
           const res = await fetch(withAffCode('/api/google/login'), {
             method: 'POST',
+            redirect: 'error',
+            cache: 'no-store',
             body: JSON.stringify(params),
             headers: oauthLoginHeaders()
           });
-
-          console.log('Google login', res, res.headers.get('set-cookie'));
 
           const userInfo = await res.json();
           if (!userInfo.success) return false;
 
           // 返回从后端 API 获取的用户数据
-          (account as ExtendedAccount).userData = { ...userInfo.data };
+          (account as ExtendedAccount).userData = {
+            ...userInfo.data,
+            login_proof: userInfo.login_proof
+          };
 
           return true;
         }
-        // user = { ...user, role: 1 }
-        // user = { role: 1, aaa: 222 }
 
         return true; // 其他提供者的默认行为
       },
-      async redirect(params: { url: string; baseUrl: string }) {
-        // console.log('params', params);
-        // console.log('params.url', params.url)
-        // console.log('params.baseUrl', params.baseUrl)
-        // 在用户登录后重定向到指定的端口
-        // return 'http://localhost:3001'; // 替换为您需要的端口
-        return params.url; // 替换为您需要的端口
-      },
-      async jwt({ token, user, account, trigger, session }) {
-        // 处理 session 更新（如重新生成 accessToken）
-        if (trigger === 'update' && session?.accessToken) {
-          token.accessToken = session.accessToken;
-          return token;
+      async redirect({ url, baseUrl }) {
+        try {
+          const target = new URL(url, baseUrl);
+          if (target.origin === new URL(baseUrl).origin) return target.href;
+        } catch {
+          return baseUrl;
         }
-
+        return baseUrl;
+      },
+      async jwt({ token, user, account }) {
         if (user) {
-          console.log('user******', user, account);
+          token.consoleLoginTime = Date.now();
+          token.consoleSession = crypto.randomUUID();
+          token.loginProof = (account as ExtendedAccount)?.userData
+            ?.login_proof;
           token.id = String(
             (account as ExtendedAccount)?.userData?.id || user.id
           );
@@ -390,17 +270,23 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
               (account as ExtendedAccount)?.userData?.parent_id
           );
         }
-        return token;
+        return validConsoleToken(token);
       },
-      async session({ session, token, user }) {
-        // const sess = session as ExtendedSession;
-        const sess = session as Session;
+      async session({ session, token }) {
+        const sess: Session = {
+          expires: session.expires,
+          user: { image: session.user.image }
+        };
         sess.user.id = String(token.id);
         sess.user.username = String(token.username);
         sess.user.name = String(token.name || token.display_name);
         sess.user.email = String(token.email);
         sess.user.role = token.role as number;
-        sess.user.accessToken = token.accessToken as string;
+        if (internal) {
+          sess.user.accessToken = token.accessToken as string;
+          sess.user.consoleSession = token.consoleSession as string;
+          sess.user.loginProof = token.loginProof as string | undefined;
+        }
         // 这个字段上线之前签发的会话里没有它，读出来是 0（按主账号处理）；
         // 这些会话要靠运行时读到的个人资料来识别成员账号。
         sess.user.parentId = toParentId(token.parentId);
@@ -410,17 +296,15 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
     pages: {
       signIn: '/sign-in'
     },
-    debug: process.env.NODE_ENV === 'development',
+    debug: false,
     logger: {
-      error(code, ...message) {
-        console.error(code, ...message);
+      error(error) {
+        console.error('Authentication error:', error.name);
       },
-      warn(code, ...message) {
-        console.warn(code, ...message);
+      warn(code) {
+        console.warn('Authentication warning:', code);
       },
-      debug(code, ...message) {
-        console.debug(code, ...message);
-      }
+      debug() {}
     }
   } satisfies NextAuthConfig;
 }
@@ -429,6 +313,12 @@ export async function createAuthConfig(): Promise<NextAuthConfig> {
 // provider credentials are loaded lazily by auth.ts on the server.
 const authConfig = {
   providers: [],
+  session: { strategy: 'jwt', maxAge: maxSessionAge },
+  callbacks: {
+    jwt({ token }) {
+      return validConsoleToken(token);
+    }
+  },
   pages: { signIn: '/sign-in' }
 } satisfies NextAuthConfig;
 

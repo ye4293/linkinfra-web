@@ -26,6 +26,7 @@ export async function getOAuthProviderConfig(): Promise<OAuthProviderConfig> {
     try {
       const response = await fetch(`${baseUrl}/api/oauth/provider-config`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'X-OAuth-Login-Secret': sharedSecret },
         cache: 'no-store'
       });

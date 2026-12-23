@@ -1,5 +1,6 @@
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
+import { LogoutEverywhere, SecuritySettingsLink } from '@/components/mfa-gate';
 import { SystemTokenCard } from '../system-token-card';
 
 const breadcrumbItems = [
@@ -12,7 +13,9 @@ export default function ProfileViewPage() {
     <PageContainer>
       <div className="mx-auto w-full max-w-5xl space-y-6">
         <Breadcrumbs items={breadcrumbItems} />
+        <SecuritySettingsLink />
         <SystemTokenCard />
+        <LogoutEverywhere />
       </div>
     </PageContainer>
   );

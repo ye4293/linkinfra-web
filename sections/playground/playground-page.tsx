@@ -424,8 +424,8 @@ function PlaygroundWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (session?.user?.accessToken) void loadConnection();
-  }, [session?.user?.accessToken, loadConnection]);
+    if (session?.user?.id) void loadConnection();
+  }, [session?.user?.id, loadConnection]);
 
   const handleImageFiles = useCallback(
     async (files: File[]) => {

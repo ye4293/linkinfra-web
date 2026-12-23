@@ -1,4 +1,5 @@
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
 import OptimizedChannelTable from '../tables/optimized-channel-table';
@@ -17,21 +18,16 @@ type TChannelListingPage = {};
 
 // 缓存数据获取函数
 const getChannelData = cache(
-  async (params: URLSearchParams, accessToken: string) => {
+  async (params: URLSearchParams, headers: Record<string, string>) => {
     try {
       const baseUrl =
         process.env.NEXT_PUBLIC_API_BASE_URL + `/api/channel/search?${params}`;
 
       const res = await fetch(baseUrl, {
         credentials: 'include',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' // 添加缓存头
-        },
-        next: {
-          revalidate: 60, // ISR: 60秒重新验证
-          tags: ['channel-list'] // 标记缓存，便于失效
-        }
+        headers,
+        cache: 'no-store',
+        redirect: 'error'
       });
 
       if (!res.ok) {
@@ -65,7 +61,7 @@ export default async function ChannelListingPage({}: TChannelListingPage) {
     ...(type && { type: type })
   });
 
-  const session = await auth();
+  const session = await serverAuth();
 
   if (!session?.user?.accessToken) {
     return (
@@ -81,7 +77,7 @@ export default async function ChannelListingPage({}: TChannelListingPage) {
 
   const { total: totalData, channels } = await getChannelData(
     params,
-    session.user.accessToken
+    consoleHeaders(session)
   );
 
   return (

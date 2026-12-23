@@ -1,5 +1,6 @@
 // import { cookies } from 'next/headers';
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
 import ImageTable from '../tables';
@@ -41,7 +42,7 @@ export default async function ImageListingPage({}: TImageListingPage) {
     ...(endTime && { end_timestamp: String(endTime) })
   });
 
-  const session = await auth();
+  const session = await serverAuth();
   // 查看角色
   const _userRole = session?.user?.role;
   const userApi = [10, 100].includes(Number(_userRole))
@@ -50,10 +51,9 @@ export default async function ImageListingPage({}: TImageListingPage) {
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`;
 
   const res = await fetch(baseUrl, {
-    credentials: 'include',
-    headers: {
-      Authorization: `Bearer ${session?.user?.accessToken}`
-    }
+    cache: 'no-store',
+    headers: consoleHeaders(session),
+    redirect: 'error'
   });
 
   const { data } = await res.json();

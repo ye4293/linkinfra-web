@@ -1,4 +1,5 @@
 import Header from '@/components/layout/header';
+import { MfaGate } from '@/components/mfa-gate';
 import Sidebar from '@/components/layout/sidebar';
 import { TeamNavHintProvider } from '@/components/providers/team-nav-hint';
 import { TEAM_NAV_COOKIE } from '@/lib/team';
@@ -24,7 +25,9 @@ export default function DashboardLayout({
         <Header />
         <div className="flex min-h-0 flex-1">
           <Sidebar />
-          <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            <MfaGate>{children}</MfaGate>
+          </main>
         </div>
       </div>
     </TeamNavHintProvider>

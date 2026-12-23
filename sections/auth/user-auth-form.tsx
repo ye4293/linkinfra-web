@@ -18,6 +18,7 @@ import * as z from 'zod';
 import GithubSignInButton from './github-auth-button';
 import GoogleSignInButton from './google-auth-button';
 import { toast } from 'sonner';
+import { useTurnstile } from './use-turnstile';
 import {
   AFF_URL_PARAM,
   clearAffCode,
@@ -48,11 +49,15 @@ interface RegisterParams {
 }
 
 export default function UserAuthForm() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const router = useRouter();
 
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get('callbackUrl');
+  const next = searchParams.get('callbackUrl');
+  const callbackUrl =
+    next?.startsWith('/dashboard') && !next.includes('\\')
+      ? next
+      : '/dashboard';
   const affCodeFromUrl = sanitizeAffCode(searchParams.get(AFF_URL_PARAM));
   const [loading, startTransition] = useTransition();
   const [isRegister, setIsRegister] = useState(false);
@@ -60,13 +65,18 @@ export default function UserAuthForm() {
   const [codeSending, setCodeSending] = useState(false);
   const [countdown, setCountdown] = useState(0);
 
-  console.log('session', session, status);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [authenticator, setAuthenticator] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const challenge = useTurnstile(isRegister || (isResetPassword && !resetSent));
 
   useEffect(() => {
     if (status === 'authenticated') {
       router.replace(callbackUrl ?? '/dashboard');
     }
-  }, [status, router]);
+  }, [status, router, callbackUrl]);
 
   // 邀请链接落地（/sign-in?aff=XXXX）时把邀请码存进 cookie。
   //
@@ -173,6 +183,7 @@ export default function UserAuthForm() {
   const handleUserRegister = async (params: RegisterParams) => {
     const res = await fetch(`/api/user/register`, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...challenge.consume() },
       body: JSON.stringify(params),
       credentials: 'include'
     });
@@ -209,6 +220,8 @@ export default function UserAuthForm() {
       const params = new URLSearchParams({ email });
       const res = await fetch(`/api/verification?${params}`, {
         method: 'GET',
+        cache: 'no-store',
+        headers: challenge.consume(),
         credentials: 'include'
       });
 
@@ -244,33 +257,54 @@ export default function UserAuthForm() {
   };
 
   const handleResetPassword = async () => {
+    if (resetBusy) return;
+    setResetBusy(true);
     try {
-      const email = form.getValues('email');
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        toast.error('Please enter a valid email address');
-        return;
-      }
-
-      const params = new URLSearchParams({ email });
-      const res = await fetch(`/api/reset_password?${params}`, {
-        method: 'GET',
-        credentials: 'include'
-      });
-      const { success, message } = await res.json();
-      if (success) {
-        toast.success('Password reset email sent successfully');
+      const email = form.getValues('email')?.trim();
+      const res = await fetch(
+        resetSent ? '/api/user/reset' : '/api/reset_password',
+        {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            ...challenge.consume()
+          },
+          body: JSON.stringify(
+            resetSent
+              ? {
+                  email,
+                  token: resetToken.trim(),
+                  password: newPassword,
+                  code: authenticator
+                }
+              : { email }
+          )
+        }
+      );
+      const result = await res.json();
+      if (!result.success)
+        throw new Error(
+          result.error?.message || result.message || 'Unable to reset password.'
+        );
+      if (resetSent) {
+        toast.success('Password updated. Sign in again.');
+        toggleMode();
       } else {
-        throw new Error(message || 'Failed to send reset email');
+        setResetSent(true);
+        toast.success('If eligible, you will receive a code by email.');
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Failed to send reset email'
+        error instanceof Error ? error.message : 'Unable to reset password.'
       );
+    } finally {
+      setResetBusy(false);
     }
   };
 
   const onSubmit = async (data: z.infer<typeof formSchema>) => {
-    console.log('onSubmit triggered', data);
+    if (!challenge.ready) return;
     startTransition(async () => {
       if (isResetPassword) {
         handleResetPassword();
@@ -303,6 +337,10 @@ export default function UserAuthForm() {
   const toggleMode = () => {
     setIsRegister(false);
     setIsResetPassword(!isResetPassword);
+    setResetSent(false);
+    setResetToken('');
+    setNewPassword('');
+    setAuthenticator('');
     form.reset(); // 清空表单
   };
 
@@ -355,7 +393,12 @@ export default function UserAuthForm() {
                             type="button"
                             variant="outline"
                             onClick={handleSendVerificationCode}
-                            disabled={loading || codeSending || countdown > 0}
+                            disabled={
+                              loading ||
+                              codeSending ||
+                              countdown > 0 ||
+                              !challenge.ready
+                            }
                           >
                             {countdown > 0 ? `${countdown}s` : 'Get Code'}
                           </Button>
@@ -447,6 +490,57 @@ export default function UserAuthForm() {
             />
           )}
 
+          {isResetPassword && !resetSent && (
+            <p className="text-sm text-muted-foreground">
+              Email recovery requires an authenticator already linked to your
+              account. If you have not set one up, contact your administrator.
+            </p>
+          )}
+          {isResetPassword && resetSent && (
+            <div className="space-y-3">
+              <label className="block text-sm">
+                Email reset code (valid for 10 minutes)
+                <Input
+                  required
+                  value={resetToken}
+                  autoComplete="one-time-code"
+                  onChange={(event) => setResetToken(event.target.value)}
+                />
+              </label>
+              <label className="block text-sm">
+                New password (8–20 characters)
+                <Input
+                  required
+                  type="password"
+                  minLength={8}
+                  maxLength={20}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                />
+              </label>
+              <label className="block text-sm">
+                Six-digit authenticator code
+                <Input
+                  required
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={authenticator}
+                  onChange={(event) => setAuthenticator(event.target.value)}
+                />
+              </label>
+              <Button
+                type="button"
+                variant="link"
+                className="p-0"
+                onClick={() => setResetSent(false)}
+              >
+                Request a new code
+              </Button>
+            </div>
+          )}
           <div className="flex items-center justify-between text-sm">
             {!isResetPassword ? (
               <>
@@ -479,9 +573,16 @@ export default function UserAuthForm() {
             )}
           </div>
 
-          <Button disabled={loading} className="ml-auto w-full" type="submit">
+          {challenge.widget}
+          <Button
+            disabled={loading || resetBusy || !challenge.ready}
+            className="ml-auto w-full"
+            type="submit"
+          >
             {isResetPassword
-              ? 'Send password reset email'
+              ? resetSent
+                ? 'Set new password'
+                : 'Send password reset email'
               : isRegister
               ? 'Sign up'
               : 'Sign in'}

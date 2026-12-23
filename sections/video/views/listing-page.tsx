@@ -1,5 +1,6 @@
 // import { cookies } from 'next/headers';
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
 import VideoTable from '../tables';
@@ -46,7 +47,7 @@ export default async function VideoListingPage({}: TVideoListingPage) {
     ...(endTime && { end_timestamp: String(endTime) })
   });
   // console.log('Video params', params);
-  const session = await auth();
+  const session = await serverAuth();
   // const _cookie = 'session=' + cookies().get('session')?.value + '==';
   // 查看角色
   const _userRole = session?.user?.role;
@@ -59,11 +60,9 @@ export default async function VideoListingPage({}: TVideoListingPage) {
     // process.env.NEXT_PUBLIC_API_BASE_URL + `/api/channel/search?page=${params.page}&pagesize=${params.pagesize}`,
     baseUrl,
     {
-      credentials: 'include',
-      headers: {
-        // Cookie: _cookie,
-        Authorization: `Bearer ${session?.user?.accessToken}`
-      }
+      cache: 'no-store',
+      headers: consoleHeaders(session),
+      redirect: 'error'
     }
   );
   const { data } = await res.json();

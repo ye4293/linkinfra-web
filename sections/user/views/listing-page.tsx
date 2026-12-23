@@ -1,4 +1,5 @@
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
 import UserTable from '../tables';
@@ -27,15 +28,14 @@ export default async function UserListingPage({}: TUserListingPage) {
     ...(search && { keyword: search }),
     ...(status && { status: status })
   });
-  const session = await auth();
+  const session = await serverAuth();
   const baseUrl =
     process.env.NEXT_PUBLIC_API_BASE_URL + `/api/user/search?${params}`;
   const res = await fetch(baseUrl, {
     cache: 'no-store',
     credentials: 'include',
-    headers: {
-      Authorization: `Bearer ${session?.user?.accessToken}`
-    }
+    headers: consoleHeaders(session),
+    redirect: 'error'
   });
   const { data } = await res.json();
   const totalUsers = (data && data.total) || 0;

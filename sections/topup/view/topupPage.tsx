@@ -1,4 +1,5 @@
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { Separator } from '@/components/ui/separator';
 import PageContainer from '@/components/layout/page-container';
@@ -18,16 +19,15 @@ const breadcrumbItems = [
 ];
 
 export default async function TopupPage({ paid }: { paid?: string }) {
-  const session = await auth();
+  const session = await serverAuth();
 
   // Fetch user info (balance, etc.)
   const userRes = await fetch(
     process.env.NEXT_PUBLIC_API_BASE_URL + `/api/user/self`,
     {
-      credentials: 'include',
-      headers: {
-        Authorization: `Bearer ${session?.user?.accessToken}`
-      }
+      cache: 'no-store',
+      headers: consoleHeaders(session),
+      redirect: 'error'
     }
   );
   const { data: userData } = await userRes.json();
@@ -55,8 +55,9 @@ export default async function TopupPage({ paid }: { paid?: string }) {
       const statsRes = await fetch(
         process.env.NEXT_PUBLIC_API_BASE_URL + '/api/dashboard/stats',
         {
-          credentials: 'include',
-          headers: { Authorization: `Bearer ${session?.user?.accessToken}` }
+          cache: 'no-store',
+          headers: consoleHeaders(session),
+          redirect: 'error'
         }
       );
       if (statsRes.ok) {

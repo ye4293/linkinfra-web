@@ -750,7 +750,7 @@ export default function LogTable({
   // 客户端直接请求后端数据
   const fetchCurrentData = useCallback(
     async (signal: AbortSignal) => {
-      if (!session?.user?.accessToken) {
+      if (!session?.user?.id) {
         setLogData([]);
         setTotalData(0);
         setSelected(null);
@@ -784,11 +784,11 @@ export default function LogTable({
         );
 
         const res = await fetch(
-          process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`,
+          `${userApi}?${params}`,
           {
             signal,
             credentials: 'include',
-            headers: { Authorization: `Bearer ${session.user.accessToken}` }
+            cache: 'no-store'
           }
         );
         const { data: resData, success, message } = await res.json();
@@ -960,13 +960,11 @@ export default function LogTable({
       const fetchPage = async (page: number) => {
         const params = buildParams(page);
         const url =
-          process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`;
+          `${userApi}?${params}`;
 
         const res = await fetch(url, {
           credentials: 'include',
-          headers: {
-            Authorization: `Bearer ${session?.user?.accessToken}`
-          }
+          cache: 'no-store'
         });
 
         const { data, success } = await res.json();

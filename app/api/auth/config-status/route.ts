@@ -1,13 +1,27 @@
 import { NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders, sameOrigin } from '@/app/lib/console-security';
+import type { NextRequest } from 'next/server';
 import {
   clearOAuthProviderConfigCache,
   getOAuthProviderConfig
 } from '@/lib/oauth-provider-config';
 
-export async function GET() {
-  const session = await auth();
-  if (!session?.user || Number(session.user.role) < 10) {
+async function authorized(request: NextRequest) {
+  if (!sameOrigin(request)) return false;
+  const session = await serverAuth();
+  if (!session?.user?.accessToken) return false;
+  const response = await fetch(
+    process.env.NEXT_PUBLIC_API_BASE_URL + '/api/user/mfa/status',
+    { headers: consoleHeaders(session), cache: 'no-store', redirect: 'error' }
+  );
+  if (!response.ok) return false;
+  const { success, data } = await response.json();
+  return success && data?.role >= 10 && data?.expires_at > Date.now() / 1000;
+}
+
+export async function GET(request: NextRequest) {
+  if (!(await authorized(request))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -29,9 +43,8 @@ export async function GET() {
   });
 }
 
-export async function POST() {
-  const session = await auth();
-  if (!session?.user || Number(session.user.role) < 10) {
+export async function POST(request: NextRequest) {
+  if (!(await authorized(request))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   clearOAuthProviderConfigCache();

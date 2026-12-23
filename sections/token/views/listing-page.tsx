@@ -1,5 +1,6 @@
 import { TokenPageHeader } from '../token-page-header';
-import { auth } from '@/auth';
+import { serverAuth } from '@/auth';
+import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
 import TokenTable from '../tables';
@@ -29,14 +30,13 @@ export default async function TokenListingPage({}: TTokenListingPage) {
     ...(search && { keyword: search }),
     ...(status && { status: status })
   });
-  const session = await auth();
+  const session = await serverAuth();
   const baseUrl =
     process.env.NEXT_PUBLIC_API_BASE_URL + `/api/token/search?${params}`;
   const res = await fetch(baseUrl, {
-    credentials: 'include',
-    headers: {
-      Authorization: `Bearer ${session?.user?.accessToken}`
-    }
+    cache: 'no-store',
+    headers: consoleHeaders(session),
+    redirect: 'error'
   });
   const { data } = await res.json();
   const totalData = (data && data.total) || 0;

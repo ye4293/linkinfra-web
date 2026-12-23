@@ -1,10 +1,4 @@
-import axios, {
-  AxiosInstance,
-  InternalAxiosRequestConfig,
-  AxiosRequestHeaders,
-  AxiosResponse
-} from 'axios';
-import { getSession } from 'next-auth/react';
+import axios, { AxiosInstance, AxiosResponse } from 'axios';
 
 // 创建 axios 实例 - Vercel Pro 会员 5 分钟超时
 const request: AxiosInstance = axios.create({
@@ -14,56 +8,6 @@ const request: AxiosInstance = axios.create({
     'Content-Type': 'application/json'
   }
 });
-
-// 缓存 session，避免每次请求都调用 getSession()
-let cachedSession: any = null;
-let sessionPromise: Promise<any> | null = null;
-let lastSessionFetch = 0;
-const SESSION_CACHE_TTL = 60 * 1000; // 缓存 60 秒
-
-async function getCachedSession() {
-  const now = Date.now();
-  if (cachedSession && now - lastSessionFetch < SESSION_CACHE_TTL) {
-    return cachedSession;
-  }
-  if (!sessionPromise) {
-    sessionPromise = getSession()
-      .then((session) => {
-        cachedSession = session;
-        lastSessionFetch = Date.now();
-        sessionPromise = null;
-        return session;
-      })
-      .catch((err) => {
-        sessionPromise = null;
-        throw err;
-      });
-  }
-  return sessionPromise;
-}
-
-export function clearSessionCache() {
-  cachedSession = null;
-  lastSessionFetch = 0;
-  sessionPromise = null;
-}
-
-// 请求拦截器
-request.interceptors.request.use(
-  async (config: InternalAxiosRequestConfig<any>) => {
-    const session = await getCachedSession();
-    if (session?.user?.accessToken) {
-      config.headers = {
-        ...config.headers,
-        Authorization: `Bearer ${session.user.accessToken}`
-      } as AxiosRequestHeaders;
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
 
 // 响应拦截器
 request.interceptors.response.use(
@@ -87,7 +31,12 @@ request.interceptors.response.use(
           // 未授权处理
           break;
         case 403:
-          // 禁止访问处理
+          if (
+            typeof window !== 'undefined' &&
+            error.response.data?.error?.code === 'mfa_required'
+          ) {
+            window.dispatchEvent(new Event('linkinfra:mfa-required'));
+          }
           break;
         case 404:
           // 资源不存在处理

@@ -297,13 +297,11 @@ export default function ImageTable({
       const fetchPage = async (page: number): Promise<ImageStat[]> => {
         const params = buildParams(page);
         const url =
-          process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`;
+          `${userApi}?${params}`;
 
         const res = await fetch(url, {
           credentials: 'include',
-          headers: {
-            Authorization: `Bearer ${session?.user?.accessToken}`
-          }
+          cache: 'no-store'
         });
 
         const { data: responseData } = await res.json();
@@ -316,13 +314,11 @@ export default function ImageTable({
       const firstList = await fetchPage(0);
       const firstParams = buildParams(0);
       const firstUrl =
-        process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${firstParams}`;
+        `${userApi}?${firstParams}`;
 
       const firstRes = await fetch(firstUrl, {
         credentials: 'include',
-        headers: {
-          Authorization: `Bearer ${session?.user?.accessToken}`
-        }
+        cache: 'no-store'
       });
 
       const { data: firstData } = await firstRes.json();
