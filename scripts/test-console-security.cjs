@@ -23,7 +23,9 @@ function load(
 ) {
   const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const compiled = ts.transpileModule(source, {
+    fileName: file,
     compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2020
     }
@@ -619,6 +621,64 @@ test('token templates and custom grants follow current role and known permission
     );
     assert.ok(scopeLabels[scope].every(Boolean));
   }
+});
+
+test('select all grants only visible token permissions and keeps individual edits', () => {
+  const { Children, isValidElement } = require('react');
+  const { TokenPermissions } = load('sections/profile/token-permissions.tsx', {
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'lucide-react': require('lucide-react'),
+    '@/lib/utils': { cn: () => '' },
+    '@/components/providers/locale-provider': {
+      useLocale: () => ({ lang: 'zh' })
+    },
+    '@/lib/personal-token': load('lib/personal-token.ts')
+  });
+  const catalog = {
+    available_scopes: [
+      'profile:read',
+      'channels:delete',
+      'unknown',
+      'profile:read'
+    ],
+    templates: {}
+  };
+  let value = { template: 'custom', scopes: ['profile:read'] };
+  function controls() {
+    const tree = TokenPermissions({
+      catalog,
+      value,
+      onChange: (next) => (value = next)
+    });
+    const buttons = {};
+    const boxes = [];
+    function visit(node) {
+      if (!isValidElement(node)) return;
+      if (node.type === 'button') buttons[node.props.children] = node.props;
+      if (node.type === 'input') boxes.push(node.props);
+      Children.forEach(node.props.children, visit);
+    }
+    visit(tree);
+    return { buttons, boxes };
+  }
+  const selectAll = controls().buttons['全选'];
+  assert.equal(selectAll.type, 'button');
+  assert.equal(selectAll.disabled, false);
+  selectAll.onClick();
+  assert.deepEqual(value, {
+    template: 'custom',
+    scopes: ['profile:read', 'channels:delete']
+  });
+  const selected = controls();
+  assert.equal(selected.buttons['全选'].disabled, true);
+  assert.equal(selected.boxes.length, 2);
+  assert.ok(selected.boxes.every((box) => box.checked));
+  selected.boxes[1].onChange();
+  assert.deepEqual(value.scopes, ['profile:read']);
+  assert.equal(controls().buttons['全选'].disabled, false);
+  controls().buttons['清空'].onClick();
+  assert.deepEqual(value.scopes, []);
+  assert.equal(controls().buttons['清空'].disabled, true);
 });
 
 test('channel operation labels distinguish enables, disables and deletions', () => {

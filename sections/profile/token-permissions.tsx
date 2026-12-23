@@ -30,10 +30,11 @@ export function TokenPermissions({
   const l = zh ? 1 : 0;
   const { template, scopes } = value;
   const custom = template === 'custom';
-  const available = catalog.available_scopes.filter((key) =>
-    Object.hasOwn(scopeLabels, key)
+  const available = Object.keys(scopeLabels).filter((key) =>
+    catalog.available_scopes.includes(key)
   );
   const missing = scopes.filter((scope) => !available.includes(scope));
+  const allSelected = available.every((scope) => scopes.includes(scope));
   const dangerous = scopes.filter(highImpact);
   return (
     <div className="space-y-3">
@@ -101,17 +102,31 @@ export function TokenPermissions({
         </div>
       ) : (
         <div className="divide-y rounded-xl border">
-          <div className="flex items-center justify-between px-4 py-2.5 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 px-4 py-1.5 text-sm">
             <span aria-live="polite">
-              {zh ? '已选权限' : 'Selected permissions'} ({scopes.length})
+              {zh ? '已选权限' : 'Selected permissions'} (
+              {scopes.length - missing.length} / {available.length})
             </span>
-            <button
-              type="button"
-              className="text-xs font-medium text-primary"
-              onClick={() => onChange({ template: 'custom', scopes: [] })}
-            >
-              {zh ? '清空' : 'Clear'}
-            </button>
+            <div className="ml-auto flex items-center gap-4 text-xs font-medium text-primary">
+              <button
+                type="button"
+                className="min-h-8 underline-offset-4 enabled:hover:underline disabled:text-muted-foreground"
+                disabled={allSelected}
+                onClick={() =>
+                  onChange({ template: 'custom', scopes: available })
+                }
+              >
+                {zh ? '全选' : 'Select all'}
+              </button>
+              <button
+                type="button"
+                className="min-h-8 underline-offset-4 enabled:hover:underline disabled:text-muted-foreground"
+                disabled={!scopes.length}
+                onClick={() => onChange({ template: 'custom', scopes: [] })}
+              >
+                {zh ? '清空' : 'Clear'}
+              </button>
+            </div>
           </div>
           {scopeSections.map((section) => {
             const options = available.filter((scope) =>
