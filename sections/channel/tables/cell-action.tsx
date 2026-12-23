@@ -1,227 +1,208 @@
 'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  Activity,
+  Copy,
+  KeyRound,
+  Layers3,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  Trash2
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { AlertModal } from '@/components/modal/alert-modal';
+import { useLocale } from '@/components/providers/locale-provider';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
-import { Channel } from '@/lib/types/channel';
-import {
-  Edit,
-  MoreHorizontal,
-  Trash,
-  Ban,
-  CircleSlash2,
-  ListTree,
-  KeyRound,
-  Copy
-} from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { toast } from 'sonner';
-import { ModelsModal } from './models-modal';
+import type { ChannelListItem } from '../views/listing-page';
 
-export interface CellActionProps {
-  data: Channel;
-  onManageKeys: (channel: Channel) => void; // 添加 onManageKeys
-  onDataChange?: () => void; // 数据变化回调
+export async function channelRequest(
+  path: string,
+  method: string,
+  body?: object
+) {
+  const response = await fetch('/api/channel' + path, {
+    method,
+    cache: 'no-store',
+    ...(body && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result.message || result.error?.message || 'HTTP ' + response.status
+    );
+  }
+  return result;
 }
 
-export const CellAction: React.FC<CellActionProps> = ({
-  data,
-  onManageKeys, // 接收 onManageKeys
-  onDataChange // 接收 onDataChange
-}) => {
-  const [loading, setLoading] = useState(false);
-  const [copyLoading, setCopyLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [copyConfirmOpen, setCopyConfirmOpen] = useState(false);
-  const [modelsModalOpen, setModelsModalOpen] = useState(false);
-  const router = useRouter();
+export type ChannelDialog = 'models' | 'keys';
 
-  const onConfirm = async (channel: Channel) => {
-    manageChannel(channel.id as number, 'delete', '');
-  };
-
-  const manageChannel = async (id: number, action: string, value: string) => {
-    let _params: {
-      id: number;
-      status?: number;
-      priority?: number;
-      weight?: number;
-    } = { id };
-    let res;
-    switch (action) {
-      case 'delete':
-        res = await fetch(`/api/channel/${id}`, {
-          method: 'DELETE',
-          credentials: 'include'
-        });
-        break;
-      case 'enable':
-        _params.status = 1;
-        res = await fetch(`/api/channel/`, {
-          method: 'PUT',
-          body: JSON.stringify(_params),
-          credentials: 'include'
-        });
-        break;
-      case 'disable':
-        _params.status = 2;
-        res = await fetch(`/api/channel/`, {
-          method: 'PUT',
-          body: JSON.stringify(_params),
-          credentials: 'include'
-        });
-        break;
-      case 'priority':
-        if (value === '') {
-          return;
-        }
-        _params.priority = parseInt(value);
-        res = await fetch(`/api/channel/`, {
-          method: 'PUT',
-          body: JSON.stringify(_params),
-          credentials: 'include'
-        });
-        break;
-      case 'weight':
-        if (value === '') {
-          return;
-        }
-        _params.weight = parseInt(value);
-        if (_params.weight < 0) {
-          _params.weight = 0;
-        }
-        res = await fetch(`/api/channel/`, {
-          method: 'PUT',
-          body: JSON.stringify(_params),
-          credentials: 'include'
-        });
-        break;
-    }
-    if (res) {
-      const { success, message } = await res.json();
-      if (success) {
-        toast.success('Operation completed successfully!');
-        setOpen(false);
-        onDataChange?.();
-      } else {
-        toast.error(message || 'Operation failed!');
-      }
+export function CellAction({
+  channel,
+  onDialog,
+  refresh
+}: {
+  channel: ChannelListItem;
+  onDialog: (name: ChannelDialog) => void;
+  refresh: () => void;
+}) {
+  const zh = useLocale().lang === 'zh';
+  const [confirm, setConfirm] = useState<'copy' | 'delete' | 'clear' | null>(
+    null
+  );
+  const [busy, setBusy] = useState<'test' | 'confirm' | null>(null);
+  const { id, name } = channel;
+  const test = zh ? '测试渠道' : 'Test channel';
+  const edit = zh ? '编辑渠道' : 'Edit channel';
+  const actions = {
+    copy: {
+      title: zh ? '复制渠道' : 'Duplicate channel',
+      description: zh
+        ? `复制「${name}」？新渠道默认为禁用状态。`
+        : `Duplicate “${name}”? The copy will be disabled by default.`,
+      request: () => channelRequest('/copy/' + id, 'POST')
+    },
+    delete: {
+      title: zh ? '删除渠道' : 'Delete channel',
+      description: zh
+        ? `确定删除「${name}」？此操作无法撤销。`
+        : `Delete “${name}”? This cannot be undone.`,
+      request: () => channelRequest('/' + id, 'DELETE')
+    },
+    clear: {
+      title: zh ? '清空已用额度' : 'Reset used quota',
+      description: zh
+        ? `清空「${name}」的已用额度？此操作无法撤销。`
+        : `Reset the used quota for “${name}”? This cannot be undone.`,
+      request: () => channelRequest('/clear_quota/' + id, 'GET')
     }
   };
 
-  // 复制渠道
-  const copyChannel = async (channel: Channel) => {
+  async function runAction() {
+    setBusy(confirm ? 'confirm' : 'test');
     try {
-      setCopyLoading(true);
-      const res = await fetch(`/api/channel/copy/${channel.id}`, {
-        method: 'POST',
-        credentials: 'include'
-      });
-      const { success, message, data } = await res.json();
-      if (success) {
-        toast.success(
-          `Channel "${channel.name}" duplicated. New name: ${
-            data?.name || channel.name + '_copy'
-          }`
-        );
-        setCopyConfirmOpen(false);
-        // trigger data refresh callback
-        onDataChange?.();
+      if (confirm) {
+        await actions[confirm].request();
+        toast.success(zh ? '操作成功' : 'Done');
+        setConfirm(null);
       } else {
-        toast.error(message || 'Failed to duplicate channel.');
+        const result = await channelRequest('/test/' + id, 'POST', {});
+        const time =
+          typeof result.time === 'number' ? result.time.toFixed(2) + ' s' : '';
+        toast.success(
+          [name, zh ? '测试通过' : 'Test passed', result.model, time]
+            .filter(Boolean)
+            .join(' · ')
+        );
       }
-    } catch (error) {
-      toast.error('An error occurred while duplicating the channel.');
+      refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : zh
+          ? '操作失败'
+          : 'Operation failed'
+      );
     } finally {
-      setCopyLoading(false);
+      setBusy(null);
     }
-  };
+  }
 
   return (
-    <>
-      <AlertModal
-        isOpen={open}
-        onClose={() => setOpen(false)}
-        onConfirm={() => onConfirm(data)}
-        loading={loading}
-      />
-      <AlertModal
-        isOpen={copyConfirmOpen}
-        onClose={() => setCopyConfirmOpen(false)}
-        onConfirm={() => copyChannel(data)}
-        loading={copyLoading}
-        title="Duplicate channel"
-        description={`Duplicate channel "${data.name}"? The new channel will be disabled by default.`}
-      />
-      <ModelsModal
-        channel={data}
-        isOpen={modelsModalOpen}
-        onClose={() => setModelsModalOpen(false)}
-      />
+    <div className="flex items-center justify-end gap-0.5 text-muted-foreground">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8 hover:text-primary"
+        aria-label={test}
+        title={test}
+        disabled={!!busy}
+        onClick={runAction}
+      >
+        {busy === 'test' ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <Activity className="size-4" />
+        )}
+      </Button>
+      <Button
+        asChild
+        variant="ghost"
+        size="icon"
+        className="size-8 hover:text-primary"
+      >
+        <Link href={'/dashboard/channel/' + id} aria-label={edit} title={edit}>
+          <Pencil className="size-4" />
+        </Link>
+      </Button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-8 w-8 p-0">
-            <span className="sr-only">Open menu</span>
-            <MoreHorizontal className="h-4 w-4" />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            aria-label={zh ? '更多操作' : 'More actions'}
+            disabled={!!busy}
+          >
+            <MoreHorizontal className="size-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>Actions</DropdownMenuLabel>
-          {data.multi_key_info?.is_multi_key && (
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.preventDefault();
-                onManageKeys(data);
-              }}
-            >
-              <KeyRound className="mr-2 h-4 w-4" /> Multi-key
+        <DropdownMenuContent
+          align="end"
+          className="w-44 [&_[role=menuitem]]:gap-2"
+        >
+          <DropdownMenuItem onSelect={() => onDialog('models')}>
+            <Layers3 className="size-4" />
+            {zh ? '查看模型' : 'View models'}
+          </DropdownMenuItem>
+          {channel.multi_key_info && (
+            <DropdownMenuItem onSelect={() => onDialog('keys')}>
+              <KeyRound className="size-4" />
+              {zh ? '管理密钥' : 'Manage keys'}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onClick={() => router.push(`/dashboard/channel/${data.id}`)}
-          >
-            <Edit className="mr-2 h-4 w-4" /> Update
+          <DropdownMenuItem onSelect={() => setConfirm('copy')}>
+            <Copy className="size-4" />
+            {actions.copy.title}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setOpen(true)}>
-            <Trash className="mr-2 h-4 w-4" /> Delete
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => setCopyConfirmOpen(true)}
-            disabled={copyLoading}
-          >
-            <Copy className="mr-2 h-4 w-4" />{' '}
-            {copyLoading ? 'Duplicating...' : 'Duplicate'}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setConfirm('clear')}>
+            <RotateCcw className="size-4" />
+            {actions.clear.title}
           </DropdownMenuItem>
           <DropdownMenuItem
-            onClick={() =>
-              manageChannel(
-                data.id as number,
-                data.status === 1 ? 'disable' : 'enable',
-                ''
-              )
-            }
+            onSelect={() => setConfirm('delete')}
+            className="text-destructive focus:text-destructive"
           >
-            {data.status === 1 ? (
-              <>
-                <Ban className="mr-2 h-4 w-4" /> Disable
-              </>
-            ) : (
-              <>
-                <CircleSlash2 className="mr-2 h-4 w-4" /> Enable
-              </>
-            )}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setModelsModalOpen(true)}>
-            <ListTree className="mr-2 h-4 w-4" /> View Models
+            <Trash2 className="size-4" />
+            {actions.delete.title}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </>
+      {confirm && (
+        <AlertModal
+          isOpen
+          title={actions[confirm].title}
+          description={actions[confirm].description}
+          onClose={() => !busy && setConfirm(null)}
+          onConfirm={runAction}
+          loading={!!busy}
+        />
+      )}
+    </div>
   );
-};
+}

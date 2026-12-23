@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale } from '@/components/providers/locale-provider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
@@ -19,7 +20,7 @@ import {
   AccordionItem,
   AccordionTrigger
 } from '@/components/ui/accordion';
-import { Search, ChevronDown, Loader2 } from 'lucide-react';
+import { Search, Loader2 } from 'lucide-react';
 
 // 模型分类规则
 const MODEL_CATEGORIES: Record<
@@ -174,9 +175,10 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
   onConfirm,
   onCancel
 }) => {
+  const zh = useLocale().lang === 'zh';
   const [checkedList, setCheckedList] = useState<string[]>([]);
   const [keyword, setKeyword] = useState('');
-  const [activeTab, setActiveTab] = useState('new');
+  const [preferredTab, setActiveTab] = useState('new');
 
   // 已选中的模型集合
   const selectedSet = useMemo(() => new Set(selected), [selected]);
@@ -199,6 +201,12 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
     return filteredModels.filter((model) => selectedSet.has(model));
   }, [filteredModels, selectedSet]);
 
+  const activeTab = !newModels.length
+    ? 'existing'
+    : !existingModels.length
+    ? 'new'
+    : preferredTab;
+
   // 按厂商分类
   const newModelsByCategory = useMemo(
     () => categorizeModels(newModels),
@@ -214,9 +222,12 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
     if (open) {
       setCheckedList([...selected]);
       // 设置默认 tab
-      setActiveTab(newModels.length > 0 ? 'new' : 'existing');
+      setKeyword('');
+      setActiveTab(
+        models.some((model) => !selectedSet.has(model)) ? 'new' : 'existing'
+      );
     }
-  }, [open, selected, newModels.length]);
+  }, [open, selected, models, selectedSet]);
 
   const handleConfirm = () => {
     onConfirm(checkedList);
@@ -274,7 +285,7 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
     if (categoryEntries.length === 0) {
       return (
         <div className="flex items-center justify-center py-8 text-muted-foreground">
-          No models.
+          {zh ? '没有匹配的模型' : 'No models.'}
         </div>
       );
     }
@@ -288,38 +299,33 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
 
           return (
             <AccordionItem key={`${keyPrefix}-${key}`} value={key}>
-              <AccordionTrigger className="hover:no-underline">
-                <div className="flex w-full items-center justify-between pr-4">
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      checked={isCategoryAllSelected(categoryData.models)}
-                      // @ts-ignore
-                      indeterminate={isCategoryIndeterminate(
-                        categoryData.models
-                      )}
-                      onCheckedChange={(checked) => {
-                        handleCategoryToggle(
-                          categoryData.models,
-                          checked as boolean
-                        );
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                    <span className="font-medium">
-                      {categoryData.label} ({categoryData.models.length})
-                    </span>
-                  </div>
-                  <Badge variant="outline" className="mr-2">
-                    Selected: {selectedCount}/{categoryData.models.length}
-                  </Badge>
-                </div>
-              </AccordionTrigger>
+              <div className="flex items-center gap-2 px-1 [&>h3]:min-w-0 [&>h3]:flex-1">
+                <Checkbox
+                  aria-label={categoryData.label}
+                  checked={
+                    isCategoryIndeterminate(categoryData.models)
+                      ? 'indeterminate'
+                      : isCategoryAllSelected(categoryData.models)
+                  }
+                  onCheckedChange={(checked) =>
+                    handleCategoryToggle(categoryData.models, checked === true)
+                  }
+                />
+                <AccordionTrigger className="min-w-0 gap-2 py-3 hover:no-underline">
+                  <span className="truncate">
+                    {key === 'other' && zh ? '其他' : categoryData.label}
+                  </span>
+                  <span className="ml-auto text-xs font-normal tabular-nums text-muted-foreground">
+                    {selectedCount} / {categoryData.models.length}
+                  </span>
+                </AccordionTrigger>
+              </div>
               <AccordionContent>
-                <div className="grid grid-cols-2 gap-2 p-2 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-1 py-1 sm:grid-cols-2 lg:grid-cols-3">
                   {categoryData.models.map((model) => (
                     <label
                       key={model}
-                      className="flex cursor-pointer items-center gap-2 rounded-md p-2 hover:bg-muted"
+                      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md p-2 hover:bg-muted"
                     >
                       <Checkbox
                         checked={checkedList.includes(model)}
@@ -358,11 +364,11 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onCancel}>
-      <DialogContent className="max-h-[85vh] max-w-4xl overflow-hidden">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-3xl flex-col overflow-auto rounded-xl p-4 sm:p-6">
         <DialogHeader>
-          <DialogTitle className="flex items-center justify-between">
-            <span>Select models</span>
-            <Badge variant="secondary">Fetched models ({models.length})</Badge>
+          <DialogTitle className="flex flex-wrap items-center gap-2 pr-6 text-base">
+            <span>{zh ? '选择上游模型' : 'Select models'}</span>
+            <Badge variant="secondary">{models.length}</Badge>
           </DialogTitle>
         </DialogHeader>
 
@@ -370,7 +376,7 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search models..."
+            placeholder={zh ? '搜索模型' : 'Search models...'}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             className="pl-9"
@@ -380,21 +386,33 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <span className="ml-2 text-muted-foreground">Loading...</span>
+            <span className="ml-2 text-muted-foreground">
+              {zh ? '加载中…' : 'Loading...'}
+            </span>
           </div>
         ) : (
           <>
             {/* Tab 切换 */}
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="new" disabled={newModels.length === 0}>
-                  New models ({newModels.length})
+            <Tabs
+              className="flex min-h-24 flex-col"
+              value={activeTab}
+              onValueChange={setActiveTab}
+            >
+              <TabsList className="grid w-full shrink-0 grid-cols-2">
+                <TabsTrigger
+                  className="px-1 text-xs sm:text-sm"
+                  value="new"
+                  disabled={newModels.length === 0}
+                >
+                  {zh ? '新增模型' : 'New models'} ({newModels.length})
                 </TabsTrigger>
                 <TabsTrigger
+                  className="px-1 text-xs sm:text-sm"
                   value="existing"
                   disabled={existingModels.length === 0}
                 >
-                  Existing models ({existingModels.length})
+                  {zh ? '已有模型' : 'Existing models'} ({existingModels.length}
+                  )
                 </TabsTrigger>
               </TabsList>
 
@@ -410,31 +428,36 @@ export const ModelSelectModal: React.FC<ModelSelectModalProps> = ({
             </Tabs>
 
             {/* 底部统计 */}
-            <div className="flex items-center justify-between border-t pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
               <div className="text-sm text-muted-foreground">
-                Selected {currentSelectedCount} / {currentModels.length}
+                {zh ? '已选' : 'Selected'} {currentSelectedCount} /{' '}
+                {currentModels.length}
               </div>
               <label className="flex cursor-pointer items-center gap-2">
                 <Checkbox
-                  checked={isAllCurrentSelected}
-                  // @ts-ignore
-                  indeterminate={isCurrentIndeterminate}
+                  checked={
+                    isCurrentIndeterminate
+                      ? 'indeterminate'
+                      : isAllCurrentSelected
+                  }
                   onCheckedChange={(checked) =>
                     handleSelectAllCurrent(checked as boolean)
                   }
                 />
-                <span className="text-sm">Select all in current category</span>
+                <span className="text-sm">
+                  {zh ? '全选当前列表' : 'Select current list'}
+                </span>
               </label>
             </div>
           </>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="flex-row justify-end gap-2">
           <Button variant="outline" onClick={onCancel}>
-            Cancel
+            {zh ? '取消' : 'Cancel'}
           </Button>
           <Button onClick={handleConfirm} disabled={loading}>
-            Confirm
+            {zh ? '确认' : 'Confirm'}
           </Button>
         </DialogFooter>
       </DialogContent>

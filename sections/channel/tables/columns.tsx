@@ -1,913 +1,410 @@
 'use client';
 
-import { ColumnDef, Row } from '@tanstack/react-table';
-import { memo, useMemo } from 'react';
+import { memo, useState } from 'react';
+import Link from 'next/link';
 import dayjs from 'dayjs';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger
-} from '@/components/ui/tooltip';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Link, RotateCcw } from 'lucide-react';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Switch } from '@/components/ui/switch';
-import { Channel } from '@/lib/types/channel';
-import { CellAction } from './cell-action';
+  CircleAlert,
+  KeyRound,
+  Layers3,
+  Loader2,
+  PencilLine
+} from 'lucide-react';
 import { toast } from 'sonner';
-import React from 'react';
+import { useLocale } from '@/components/providers/locale-provider';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger
+} from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
-import type { Locale } from '@/locales';
+import { ProviderLogoMark } from '@/sections/model-plaza/components/provider-logo';
+import type { ChannelListItem } from '../views/listing-page';
+import { CellAction, channelRequest, type ChannelDialog } from './cell-action';
+import styles from './channel-table.module.css';
 
-// 直接使用后端返回的数据结构
-export type ChannelType = {
-  key: number;
-  text: string;
-  value: number;
-  color: string;
+export type ChannelType = { value: number; text: string };
+
+const providerNames: Record<string, string> = {
+  'Xiaomi MiMo': 'MiMo',
+  'Vertex AI': 'Google',
+  ZAI: 'Zhipu',
+  qianfanv2: 'Baidu'
 };
 
-// 常量定义
-const QUOTA_DIVISOR = 500000; // Used Quota 显示除数
-
-// 实用工具函数
-const isValidNumber = (value: any): value is number => {
-  return typeof value === 'number' && !isNaN(value) && isFinite(value);
-};
-
-const formatNumber = (num: number): string => {
-  return num.toLocaleString('zh-CN');
-};
-
-const safeApiCall = async (url: string, options: RequestInit = {}) => {
-  const response = await fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-  }
-
-  return response.json();
-};
-
-// --- 辅助函数 ---
-
-const formatDisableReason = (reason: string) => {
+function disableReason(reason: string) {
   try {
     const parsed = JSON.parse(reason);
-    let message = 'No message found in JSON';
+    const message = parsed?.error?.message ?? parsed?.message;
+    return typeof message === 'string' ? message : reason;
+  } catch {
+    return reason;
+  }
+}
 
-    if (parsed.error && parsed.error.message) {
-      message = parsed.error.message;
-    } else if (parsed.message) {
-      message = parsed.message;
-    } else if (typeof parsed === 'object' && parsed !== null) {
-      // 安全的递归搜索，限制深度防止无限循环
-      const findMessage = (obj: any, depth: number = 0): string | null => {
-        if (depth > 5) return null; // 限制递归深度
-
-        for (const key in obj) {
-          if (!obj.hasOwnProperty(key)) continue;
-
-          if (key === 'message' && typeof obj[key] === 'string') {
-            return obj[key];
-          }
-          if (typeof obj[key] === 'object' && obj[key] !== null) {
-            const nestedMessage = findMessage(obj[key], depth + 1);
-            if (nestedMessage) return nestedMessage;
-          }
-        }
-        return null;
-      };
-      message = findMessage(parsed) || message;
+function ChannelStatus({
+  channel,
+  refresh
+}: {
+  channel: ChannelListItem;
+  refresh: () => void;
+}) {
+  const { t, lang } = useLocale();
+  const [saving, setSaving] = useState(false);
+  const labels = t.channelPage.status;
+  const enabled = channel.status === 1;
+  const auto = channel.status === 3;
+  const label = enabled
+    ? labels.enabled
+    : auto
+    ? labels.autoDisabled
+    : channel.status === 2
+    ? labels.manuallyDisabled
+    : labels.unknown;
+  async function toggle(checked: boolean) {
+    setSaving(true);
+    try {
+      await channelRequest('/', 'PUT', {
+        id: channel.id,
+        status: checked ? 1 : 2
+      });
+      refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : labels.unknown);
+    } finally {
+      setSaving(false);
     }
-
-    const coreMessageMatch = message.match(/\[.*?\]\s*(.*)/);
-    const cleanMessage = coreMessageMatch ? coreMessageMatch[1] : message;
-
-    return {
-      display: cleanMessage,
-      tooltip: JSON.stringify(parsed, null, 2)
-    };
-  } catch (e) {
-    return { display: reason, tooltip: reason };
   }
-};
-
-// --- 单元格组件 ---
-
-// Soft pastel palette — readable in both light & dark modes
-const COLOR_CLASS_MAP: { [key: string]: string } = {
-  green:
-    'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  blue: 'border-blue-500/20 bg-blue-500/10 text-blue-700 dark:text-blue-300',
-  orange:
-    'border-orange-500/20 bg-orange-500/10 text-orange-700 dark:text-orange-300',
-  black: 'border-foreground/20 bg-foreground/10 text-foreground',
-  olive: 'border-lime-500/20 bg-lime-500/10 text-lime-700 dark:text-lime-300',
-  brown:
-    'border-amber-700/20 bg-amber-700/10 text-amber-800 dark:text-amber-300',
-  violet:
-    'border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-300',
-  purple:
-    'border-purple-500/20 bg-purple-500/10 text-purple-700 dark:text-purple-300',
-  teal: 'border-teal-500/20 bg-teal-500/10 text-teal-700 dark:text-teal-300',
-  red: 'border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300',
-  pink: 'border-pink-500/20 bg-pink-500/10 text-pink-700 dark:text-pink-300',
-  yellow:
-    'border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-300',
-  gray: 'border-muted-foreground/20 bg-muted text-muted-foreground'
-};
-
-const TypeCell = memo(
-  ({
-    row,
-    channelTypes
-  }: {
-    row: Row<Channel>;
-    channelTypes: ChannelType[];
-  }) => {
-    const typeValue = row.getValue('type') as number;
-
-    const channelTypeInfo = useMemo(() => {
-      // 数据验证
-      if (typeof typeValue !== 'number' || isNaN(typeValue)) {
-        return { text: 'Invalid type', color: 'gray' };
-      }
-
-      // 直接查找对应的类型
-      const channelType = channelTypes.find((t) => t.value === typeValue);
-
-      if (channelType) {
-        return {
-          text: channelType.text,
-          color: channelType.color
-        };
-      }
-
-      // 没找到就显示未知类型
-      return { text: `Unknown type (${typeValue})`, color: 'gray' };
-    }, [channelTypes, typeValue]);
-
-    const colorClasses =
-      COLOR_CLASS_MAP[channelTypeInfo.color] || COLOR_CLASS_MAP.gray;
-
-    return (
-      <div className="text-center">
-        <Badge
-          variant="outline"
-          className={cn('whitespace-nowrap font-medium', colorClasses)}
-          aria-label={`Channel type: ${channelTypeInfo.text}`}
-        >
-          {channelTypeInfo.text}
-        </Badge>
-      </div>
-    );
-  }
-);
-TypeCell.displayName = 'TypeCell';
-
-const StatusCell = memo(
-  ({
-    row,
-    onDataChange,
-    t
-  }: {
-    row: Row<Channel>;
-    onDataChange?: () => void;
-    t: Locale;
-  }) => {
-    const channel = row.original;
-    const [isUpdating, setIsUpdating] = React.useState(false);
-
-    const statusText = (status: number) => {
-      switch (status) {
-        case 1:
-          return t.channelPage.status.enabled;
-        case 2:
-          return t.channelPage.status.manuallyDisabled;
-        case 3:
-          return t.channelPage.status.autoDisabled;
-        default:
-          return t.channelPage.status.unknown;
-      }
-    };
-
-    const handleStatusChange = async (newStatus: number) => {
-      if (isUpdating) return;
-      const oldStatus = channel.status ?? 2;
-
-      setIsUpdating(true);
-      try {
-        const result = await safeApiCall(`/api/channel/`, {
-          method: 'PUT',
-          body: JSON.stringify({ id: channel.id, status: newStatus })
-        });
-
-        if (result.success) {
-          toast.success(`${statusText(oldStatus)} → ${statusText(newStatus)}`);
-          onDataChange?.();
-        } else {
-          throw new Error(result.message || 'Status update failed');
-        }
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Status update failed';
-        toast.error(errorMessage);
-      } finally {
-        setIsUpdating(false);
-      }
-    };
-
-    const isEnabled = channel.status === 1;
-    const isAutoDisabled = channel.status === 3;
-
-    const dotClass = isEnabled
-      ? 'bg-emerald-500'
-      : isAutoDisabled
-      ? 'bg-orange-500'
-      : 'bg-muted-foreground/40';
-    const textClass = isEnabled
-      ? 'text-emerald-700 dark:text-emerald-400'
-      : isAutoDisabled
-      ? 'text-orange-700 dark:text-orange-400'
-      : 'text-muted-foreground';
-
-    return (
-      <div className="flex items-center justify-center gap-2">
-        <Switch
-          checked={isEnabled}
-          disabled={isUpdating}
-          onCheckedChange={() => handleStatusChange(isEnabled ? 2 : 1)}
-          aria-label={statusText(channel.status ?? 2)}
-        />
+  return (
+    <div className="inline-flex flex-col items-center gap-1.5">
+      <Switch
+        className="data-[state=checked]:bg-emerald-600"
+        checked={enabled}
+        aria-label={channel.name + ' · ' + label}
+        disabled={saving}
+        onCheckedChange={toggle}
+      />
+      {auto ? (
+        <Popover>
+          <PopoverTrigger className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+            <CircleAlert className="size-3" />
+            {label}
+          </PopoverTrigger>
+          <PopoverContent className="max-h-64 space-y-2 overflow-auto break-words text-sm">
+            <p className="font-medium">{label}</p>
+            {!!channel.auto_disabled_time && (
+              <p className="text-xs text-muted-foreground">
+                {dayjs
+                  .unix(channel.auto_disabled_time)
+                  .format('YYYY-MM-DD HH:mm:ss')}
+              </p>
+            )}
+            {channel.auto_disabled_model && (
+              <p>{channel.auto_disabled_model}</p>
+            )}
+            <p>
+              {channel.auto_disabled_reason
+                ? disableReason(channel.auto_disabled_reason)
+                : lang === 'zh'
+                ? '未记录原因'
+                : 'No reason recorded'}
+            </p>
+          </PopoverContent>
+        </Popover>
+      ) : (
         <span
           className={cn(
-            'inline-flex items-center gap-1.5 text-xs',
-            isUpdating && 'opacity-50'
+            'text-xs',
+            enabled
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : 'text-muted-foreground'
           )}
         >
-          <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
-          <span className={textClass}>
-            {isUpdating
-              ? t.channelPage.status.updating
-              : statusText(channel.status ?? 2)}
-          </span>
+          {saving ? labels.updating : label}
         </span>
+      )}
+    </div>
+  );
+}
 
-        {/* 自动禁用信息 */}
-        {channel.status === 3 && channel.auto_disabled_reason && (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="cursor-help">⚠️</span>
-              </TooltipTrigger>
-              <TooltipContent
-                side="left"
-                className="max-w-md border bg-popover p-0 text-popover-foreground shadow-lg"
-              >
-                <div className="space-y-3 p-3 text-xs">
-                  <div className="text-sm font-semibold text-foreground">
-                    Auto-disable details
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex gap-3">
-                      <span className="w-12 flex-shrink-0 text-muted-foreground">
-                        Reason
-                      </span>
-                      <span className="break-all font-medium text-rose-600 dark:text-rose-400">
-                        {
-                          formatDisableReason(channel.auto_disabled_reason)
-                            .display
-                        }
-                      </span>
-                    </div>
-                    {channel.auto_disabled_model && (
-                      <div className="flex gap-3">
-                        <span className="w-12 flex-shrink-0 text-muted-foreground">
-                          Model
-                        </span>
-                        <span className="break-all font-medium text-foreground">
-                          {channel.auto_disabled_model}
-                        </span>
-                      </div>
-                    )}
-                    {channel.auto_disabled_time && (
-                      <div className="flex gap-3">
-                        <span className="w-12 flex-shrink-0 text-muted-foreground">
-                          Time
-                        </span>
-                        <span className="font-medium tabular-nums text-foreground">
-                          {dayjs
-                            .unix(channel.auto_disabled_time)
-                            .format('YYYY-MM-DD HH:mm:ss')}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="mb-1 text-muted-foreground">Raw error</div>
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-2 font-mono text-[11px] leading-relaxed text-foreground">
-                      <code>
-                        {
-                          formatDisableReason(channel.auto_disabled_reason)
-                            .tooltip
-                        }
-                      </code>
-                    </pre>
-                  </div>
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-      </div>
-    );
-  }
-);
-StatusCell.displayName = 'StatusCell';
-
-const ResponseTimeCell = memo(
-  ({ row, t }: { row: Row<Channel>; t: Locale }) => {
-    const testTime = row.original.test_time;
-    const responseTime = row.getValue('response_time') as number;
-
-    if (!isValidNumber(responseTime)) {
-      return (
-        <div className="text-center">
-          <span className="text-muted-foreground">—</span>
-        </div>
-      );
-    }
-
-    const getTimeDisplay = () => {
-      if (responseTime === 0) {
-        return {
-          text: t.channelPage.response.untested,
-          color: 'text-muted-foreground'
-        };
-      }
-
-      const timeInSeconds = responseTime / 1000;
-      const formattedTime = timeInSeconds.toFixed(2) + ' s';
-
-      if (timeInSeconds < 1) {
-        return {
-          text: formattedTime,
-          color: 'text-emerald-700 dark:text-emerald-400'
-        };
-      } else if (timeInSeconds < 3) {
-        return {
-          text: formattedTime,
-          color: 'text-yellow-700 dark:text-yellow-400'
-        };
-      } else if (timeInSeconds < 10) {
-        return {
-          text: formattedTime,
-          color: 'text-orange-700 dark:text-orange-400'
-        };
-      } else {
-        return {
-          text: formattedTime,
-          color: 'text-rose-700 dark:text-rose-400'
-        };
-      }
-    };
-
-    const getQualityLabel = () => {
-      if (responseTime === 0) return null;
-      if (responseTime < 1000) return t.channelPage.response.excellent;
-      if (responseTime < 3000) return t.channelPage.response.good;
-      if (responseTime < 10000) return t.channelPage.response.fair;
-      return t.channelPage.response.slow;
-    };
-
-    const timeDisplay = getTimeDisplay();
-    const testTimeFormatted = testTime
-      ? dayjs.unix(testTime).format('YYYY-MM-DD HH:mm:ss')
-      : t.channelPage.response.untested;
-
-    return (
-      <div className="text-center">
-        <TooltipProvider disableHoverableContent>
-          <Tooltip delayDuration={100}>
-            <TooltipTrigger asChild>
-              <span className={cn('font-mono tabular-nums', timeDisplay.color)}>
-                {timeDisplay.text}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <div className="text-sm">
-                <div>
-                  {t.channelPage.response.lastTest}: {testTimeFormatted}
-                </div>
-                {getQualityLabel() && (
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {getQualityLabel()}
-                  </div>
-                )}
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      </div>
-    );
-  }
-);
-ResponseTimeCell.displayName = 'ResponseTimeCell';
-
-const UsedQuotaCell = memo(
-  ({ row, onDataChange }: { row: Row<Channel>; onDataChange?: () => void }) => {
-    const usedQuota = row.getValue('used_quota') as number;
-    const channel = row.original;
-    const [isClearing, setIsClearing] = React.useState(false);
-
-    // 数据验证
-    if (!isValidNumber(usedQuota)) {
-      return (
-        <div className="text-center">
-          <span className="font-mono text-sm text-gray-500">Invalid data</span>
-        </div>
-      );
-    }
-
-    const formattedQuota = (usedQuota / QUOTA_DIVISOR).toFixed(2);
-    const rawQuota = formatNumber(usedQuota); // 显示原始数值（带千分位）
-
-    // 清空配额函数
-    const clearQuota = async () => {
-      if (isClearing) return; // 防止重复点击
-
-      // 自定义确认对话框内容
-      const confirmMessage = [
-        `Channel: ${channel.name}`,
-        `Current usage: ${formattedQuota} (raw: ${rawQuota})`,
-        '',
-        'Reset the usage quota for this channel?',
-        'This action cannot be undone!'
-      ].join('\n');
-
-      if (!window.confirm(confirmMessage)) {
-        return;
-      }
-
-      setIsClearing(true);
-      try {
-        const result = await safeApiCall(
-          `/api/channel/clear_quota/${channel.id}`,
-          {
-            method: 'GET'
-          }
-        );
-
-        if (result.success) {
-          toast.success(`Usage quota cleared for "${channel.name}".`);
-          onDataChange?.();
-        } else {
-          throw new Error(result.message || 'Failed to clear quota.');
-        }
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Failed to clear quota.';
-        toast.error(`Failed to clear quota: ${errorMessage}`);
-      } finally {
-        setIsClearing(false);
-      }
-    };
-
-    return (
-      <div className="flex items-center justify-center gap-1">
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                className="cursor-help font-mono text-sm"
-                aria-label={`Used quota: ${formattedQuota}, raw: ${rawQuota}`}
-              >
-                {formattedQuota}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              <div className="text-sm">
-                <div>Displayed: {formattedQuota}</div>
-                <div>Raw: {rawQuota}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  Displayed = raw ÷ {QUOTA_DIVISOR.toLocaleString()}
-                </div>
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-
-        {usedQuota > 0 && (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={`h-6 w-6 hover:bg-red-50 hover:text-red-600 ${
-                    isClearing ? 'cursor-not-allowed opacity-50' : ''
-                  }`}
-                  onClick={clearQuota}
-                  disabled={isClearing}
-                  aria-label={`Clear usage quota for ${channel.name}`}
-                >
-                  <RotateCcw
-                    className={`h-3 w-3 ${isClearing ? 'animate-spin' : ''}`}
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>
-                  {isClearing
-                    ? 'Clearing...'
-                    : 'Clear usage quota (irreversible)'}
-                </p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-      </div>
-    );
-  }
-);
-UsedQuotaCell.displayName = 'UsedQuotaCell';
-
-// 可编辑数字单元格组件
-const EditableNumberCell = memo(
-  ({
-    row,
-    field,
-    onDataChange,
-    placeholder = 'Click to edit',
-    min = 0,
-    max = 999999,
-    step = 1,
-    decimalPlaces = 0
-  }: {
-    row: Row<Channel>;
-    field: keyof Channel;
-    onDataChange?: () => void;
-    placeholder?: string;
-    min?: number;
-    max?: number;
-    step?: number;
-    decimalPlaces?: number;
-  }) => {
-    const [isEditing, setIsEditing] = React.useState(false);
-    const [isUpdating, setIsUpdating] = React.useState(false);
-    const [value, setValue] = React.useState('');
-    const channel = row.original;
-    const currentValue = row.getValue(field) as number;
-
-    // 格式化显示值
-    const formatValue = (num: number) => {
-      if (decimalPlaces > 0) {
-        return num.toFixed(decimalPlaces);
-      }
-      return Math.round(num).toString();
-    };
-
-    // 进入编辑模式
-    const startEditing = () => {
-      setValue(formatValue(currentValue || 0));
-      setIsEditing(true);
-    };
-
-    // 取消编辑
-    const cancelEditing = () => {
-      setIsEditing(false);
-      setValue('');
-    };
-
-    // 保存更改
-    const saveChange = async () => {
-      if (isUpdating) return;
-
-      const numValue = parseFloat(value);
-
-      // 验证输入
-      if (isNaN(numValue) || numValue < min || numValue > max) {
-        toast.error(`Please enter a valid number between ${min} and ${max}.`);
-        return;
-      }
-
-      // 如果值没有变化，直接退出编辑
-      if (numValue === currentValue) {
-        setIsEditing(false);
-        return;
-      }
-
-      setIsUpdating(true);
-      try {
-        const updateData = {
-          id: channel.id,
-          [field]:
-            decimalPlaces > 0
-              ? Number(numValue.toFixed(decimalPlaces))
-              : Math.round(numValue)
-        };
-
-        const result = await safeApiCall('/api/channel/', {
-          method: 'PUT',
-          body: JSON.stringify(updateData)
-        });
-
-        if (result.success) {
-          const fieldNames = {
-            priority: 'Priority',
-            weight: 'Weight'
-          };
-          const fieldName =
-            fieldNames[field as keyof typeof fieldNames] || field;
-
-          toast.success(`${fieldName} updated to ${formatValue(numValue)}.`);
-          setIsEditing(false);
-          onDataChange?.();
-        } else {
-          throw new Error(result.message || 'Update failed.');
-        }
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Update failed.';
-        toast.error(`Update failed: ${errorMessage}`);
-      } finally {
-        setIsUpdating(false);
-      }
-    };
-
-    // 处理按键事件
-    const handleKeyDown = (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        saveChange();
-      } else if (e.key === 'Escape') {
-        cancelEditing();
-      }
-    };
-
-    if (isEditing) {
-      return (
-        <div className="flex items-center justify-center gap-1">
-          <Input
-            type="number"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onBlur={saveChange}
-            className="h-8 w-20 text-center text-sm"
-            min={min}
-            max={max}
-            step={step}
-            disabled={isUpdating}
-            autoFocus
-          />
-          {isUpdating && (
-            <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-500 border-t-transparent"></div>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div
-        className="cursor-pointer rounded px-2 py-1 text-center transition-colors hover:bg-gray-50"
-        onClick={startEditing}
-        title={`Click to edit ${placeholder}`}
-      >
-        <span className="font-mono text-sm">
-          {currentValue !== null && currentValue !== undefined
-            ? formatValue(currentValue)
-            : '-'}
-        </span>
-      </div>
-    );
-  }
-);
-EditableNumberCell.displayName = 'EditableNumberCell';
-
-const ActionsCell = memo(
-  ({
-    row,
-    onManageKeys,
-    onDataChange
-  }: {
-    row: Row<Channel>;
-    onManageKeys: (channel: Channel) => void;
-    onDataChange?: () => void;
-  }) => {
-    return (
-      <CellAction
-        data={row.original}
-        onManageKeys={onManageKeys}
-        onDataChange={onDataChange}
-      />
-    );
-  }
-);
-ActionsCell.displayName = 'ActionsCell';
-
-// --- 列定义 ---
-
-export const createColumns = ({
-  onManageKeys,
-  onDataChange,
-  channelTypes,
-  t
+function Routing({
+  channel,
+  refresh
 }: {
-  onManageKeys: (channel: Channel) => void;
-  onDataChange?: () => void;
-  channelTypes: ChannelType[];
-  t: Locale;
-}): ColumnDef<Channel>[] => [
-  {
-    id: 'select',
-    size: 40,
-    header: ({ table }) => (
-      <Checkbox
-        checked={table.getIsAllPageRowsSelected()}
-        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Select all"
-      />
-    ),
-    cell: ({ row }) => (
-      <Checkbox
-        checked={row.getIsSelected()}
-        onCheckedChange={(value) => row.toggleSelected(!!value)}
-        aria-label="Select row"
-      />
-    ),
-    enableSorting: false,
-    enableHiding: false
-  },
-  {
-    accessorKey: 'id',
-    size: 60,
-    header: () => <div className="text-center">{t.channelPage.columns.id}</div>,
-    cell: ({ row }) => (
-      <div className="text-center tabular-nums text-muted-foreground">
-        {row.getValue('id')}
-      </div>
-    )
-  },
-  {
-    accessorKey: 'name',
-    header: t.channelPage.columns.name,
-    size: 220,
-    cell: ({ row }) => {
-      const channel = row.original;
-      const name = row.getValue('name') as string;
-      const isMultiKey = channel.multi_key_info?.is_multi_key;
-      const keyCount = channel.multi_key_info?.key_count || 0;
-      const activeKeyCount = channel.multi_key_info?.enabled_key_count || 0;
+  channel: ChannelListItem;
+  refresh: () => void;
+}) {
+  const { lang, t } = useLocale();
+  const zh = lang === 'zh';
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const label = zh ? '编辑优先级与权重' : 'Edit priority and weight';
+  const columns = t.channelPage.columns;
 
-      return (
-        <div className="flex min-w-0 items-center gap-2">
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="block max-w-[160px] truncate font-medium">
-                  {name}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                <p className="max-w-xs break-all">{name}</p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          {isMultiKey && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      'flex-shrink-0 cursor-pointer font-normal',
-                      activeKeyCount > 0
-                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                        : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                    )}
-                    onClick={() => onManageKeys(channel)}
-                  >
-                    <Link className="mr-1 h-3 w-3" />
-                    {activeKeyCount}/{keyCount}
-                  </Badge>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>Manage aggregated keys ({activeKeyCount} active)</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        title={label}
+        aria-label={label}
+        className="inline-flex h-8 items-center gap-2 rounded-md px-1.5 text-sm tabular-nums hover:bg-accent hover:text-primary"
+      >
+        {channel.priority ?? 0}
+        <span className="text-muted-foreground/60">/</span>
+        {channel.weight ?? 0}
+        <PencilLine className="size-3.5 text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent className="w-64">
+        <form
+          className="space-y-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            setSaving(true);
+            try {
+              await channelRequest('/', 'PUT', {
+                id: channel.id,
+                priority: Number(values.get('priority')),
+                weight: Number(values.get('weight'))
+              });
+              setOpen(false);
+              refresh();
+            } catch (err) {
+              toast.error(
+                err instanceof Error
+                  ? err.message
+                  : zh
+                  ? '保存失败'
+                  : 'Save failed'
+              );
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            {(['priority', 'weight'] as const).map((field) => (
+              <label key={field} className="space-y-2 text-sm">
+                {columns[field]}
+                <Input
+                  name={field}
+                  type="number"
+                  min={0}
+                  max={100}
+                  required
+                  defaultValue={channel[field] ?? 0}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+            >
+              {zh ? '取消' : 'Cancel'}
+            </Button>
+            <Button size="sm" type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-1 size-4 animate-spin" />}
+              {zh ? '保存' : 'Save'}
+            </Button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ResponseTime({ channel }: { channel: ChannelListItem }) {
+  const labels = useLocale().t.channelPage.response;
+  const ms = channel.response_time ?? 0;
+  const last = channel.test_time
+    ? labels.lastTest +
+      ' · ' +
+      dayjs.unix(channel.test_time).format('YYYY-MM-DD HH:mm:ss')
+    : '';
+  if (ms <= 0)
+    return (
+      <span title={last} className="text-xs text-muted-foreground">
+        {labels.untested}
+      </span>
+    );
+  const level = ms < 1000 ? 4 : ms < 3000 ? 3 : ms < 10000 ? 2 : 1;
+  const quality = [labels.slow, labels.fair, labels.good, labels.excellent][
+    level - 1
+  ];
+  return (
+    <span
+      title={[quality, last].filter(Boolean).join(' · ')}
+      className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap tabular-nums"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          'inline-flex h-3 items-end gap-px',
+          level >= 3
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : level === 2
+            ? 'text-amber-500'
+            : 'text-red-500'
+        )}
+      >
+        {[1, 2, 3, 4].map((n) => (
+          <span
+            key={n}
+            className={cn(
+              'w-0.5 rounded-sm',
+              n > level ? 'bg-muted-foreground/20' : 'bg-current'
+            )}
+            style={{ height: n * 3 }}
+          />
+        ))}
+      </span>
+      {ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s'}
+    </span>
+  );
+}
+
+export const ChannelRow = memo(function ChannelRow({
+  channel,
+  type,
+  selected,
+  onSelect,
+  openDialog,
+  refresh
+}: {
+  channel: ChannelListItem;
+  type: string;
+  selected: boolean;
+  onSelect: (id: number, selected: boolean) => void;
+  openDialog: (dialog: {
+    name: ChannelDialog;
+    channel: ChannelListItem;
+  }) => void;
+  refresh: () => void;
+}) {
+  const { lang, t } = useLocale();
+  const zh = lang === 'zh';
+  const onDialog = (name: ChannelDialog) => openDialog({ name, channel });
+  const keys = channel.multi_key_info;
+  const groups = channel.group?.split(',').filter(Boolean) ?? [];
+  const columns = t.channelPage.columns;
+  return (
+    <tr
+      className={cn(
+        styles.row,
+        'border-b transition-colors hover:bg-muted/40',
+        selected && 'bg-primary/5'
+      )}
+      aria-selected={selected}
+    >
+      <td className={styles.check}>
+        <Checkbox
+          className="border-muted-foreground/50 align-middle data-[state=checked]:border-primary"
+          checked={selected}
+          onCheckedChange={(v) => onSelect(channel.id, v === true)}
+          aria-label={(zh ? '选择 ' : 'Select ') + channel.name}
+        />
+      </td>
+      <td className={styles.identity}>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border bg-white shadow-sm">
+            <ProviderLogoMark
+              provider={providerNames[type] ?? type.split(' ')[0]}
+              size={21}
+            />
+          </span>
+          <div className="min-w-0 space-y-1">
+            <Link
+              title={channel.name}
+              className="block truncate font-medium hover:text-primary"
+              href={'/dashboard/channel/' + channel.id}
+            >
+              {channel.name || '#' + channel.id}
+            </Link>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="shrink-0 tabular-nums">#{channel.id}</span>
+              <span>·</span>
+              <span title={type} className="truncate">
+                {type}
+              </span>
+              {keys && (
+                <button
+                  onClick={() => onDialog('keys')}
+                  title={zh ? '管理密钥' : 'Manage keys'}
+                  className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
+                >
+                  <KeyRound className="size-3" />
+                  {keys.enabled_key_count ?? 0}/{keys.key_count ?? 0}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
-      );
-    }
-  },
-  {
-    accessorKey: 'group',
-    header: t.channelPage.columns.group,
-    size: 150,
-    cell: ({ row }) => {
-      const v = row.getValue('group') as string;
-      return v ? (
-        <Badge variant="outline" className="font-normal">
-          {v}
-        </Badge>
-      ) : (
-        <span className="text-muted-foreground">—</span>
-      );
-    }
-  },
-  {
-    accessorKey: 'type',
-    header: () => (
-      <div className="text-center">{t.channelPage.columns.type}</div>
-    ),
-    size: 150,
-    cell: ({ row }) => <TypeCell row={row} channelTypes={channelTypes} />
-  },
-  {
-    accessorKey: 'priority',
-    header: () => (
-      <div className="text-center">{t.channelPage.columns.priority}</div>
-    ),
-    size: 100,
-    cell: ({ row }) => (
-      <EditableNumberCell
-        row={row}
-        field="priority"
-        onDataChange={onDataChange}
-        placeholder="Priority"
-        min={0}
-        max={100}
-        step={1}
-        decimalPlaces={0}
-      />
-    )
-  },
-  {
-    accessorKey: 'weight',
-    header: () => (
-      <div className="text-center">{t.channelPage.columns.weight}</div>
-    ),
-    size: 100,
-    cell: ({ row }) => (
-      <EditableNumberCell
-        row={row}
-        field="weight"
-        onDataChange={onDataChange}
-        placeholder="Weight"
-        min={0}
-        max={100}
-        step={1}
-        decimalPlaces={0}
-      />
-    )
-  },
-  {
-    accessorKey: 'status',
-    header: () => (
-      <div className="text-center">{t.channelPage.columns.status}</div>
-    ),
-    size: 150,
-    cell: ({ row }) => (
-      <StatusCell row={row} onDataChange={onDataChange} t={t} />
-    )
-  },
-  {
-    accessorKey: 'response_time',
-    header: () => (
-      <div className="text-center">{t.channelPage.columns.responseTime}</div>
-    ),
-    size: 120,
-    cell: ({ row }) => <ResponseTimeCell row={row} t={t} />
-  },
-  {
-    accessorKey: 'used_quota',
-    header: () => (
-      <div className="text-center">{t.channelPage.columns.usedQuota}</div>
-    ),
-    size: 150,
-    cell: ({ row }) => <UsedQuotaCell row={row} onDataChange={onDataChange} />
-  },
-  {
-    id: 'actions',
-    size: 80,
-    cell: ({ row }) => (
-      <ActionsCell
-        row={row}
-        onManageKeys={onManageKeys}
-        onDataChange={onDataChange}
-      />
-    )
-  }
-];
+      </td>
+      <td className={styles.models}>
+        <div className={styles.group}>
+          {groups.length ? (
+            <Popover>
+              <PopoverTrigger
+                title={channel.group}
+                className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs font-medium hover:text-primary"
+              >
+                <span className="truncate">{groups[0]}</span>
+                {groups.length > 1 && (
+                  <span className="text-muted-foreground">
+                    +{groups.length - 1}
+                  </span>
+                )}
+              </PopoverTrigger>
+              <PopoverContent className="max-h-60 w-56 overflow-auto break-words text-sm">
+                {groups.join(' · ')}
+              </PopoverContent>
+            </Popover>
+          ) : (
+            <span>—</span>
+          )}
+          <button
+            className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+            onClick={() => onDialog('models')}
+          >
+            <Layers3 className="size-3.5" />
+            {channel.modelCount} {zh ? '个模型' : 'models'}
+          </button>
+        </div>
+      </td>
+      <td className={styles.status}>
+        <ChannelStatus channel={channel} refresh={refresh} />
+      </td>
+      <td className={styles.routing}>
+        <span className={styles.caption}>
+          {columns.priority} / {columns.weight}
+        </span>
+        <Routing channel={channel} refresh={refresh} />
+      </td>
+      <td className={styles.latency}>
+        <span className={styles.caption}>{columns.responseTime}</span>
+        <ResponseTime channel={channel} />
+      </td>
+      <td className={styles.quota}>
+        <span className={styles.caption}>{columns.usedQuota}</span>
+        <span
+          className="block truncate tabular-nums leading-8"
+          title={channel.used_quota?.toLocaleString()}
+        >
+          {channel.used_quota == null
+            ? '—'
+            : (channel.used_quota / 500000).toFixed(2)}
+        </span>
+      </td>
+      <td className={styles.actions}>
+        <CellAction channel={channel} onDialog={onDialog} refresh={refresh} />
+      </td>
+    </tr>
+  );
+});

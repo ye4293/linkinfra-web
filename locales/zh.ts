@@ -266,12 +266,12 @@ const zh = {
   },
   // channel form (billing)
   channelForm: {
-    discountLabel: 'Channel discount multiplier',
-    discountPlaceholder: '1.0 = no discount, 0.7 = 30% off',
-    billingTagLabel: 'Billing tag',
-    billingTagPlaceholder: 'e.g. vertex-claude (optional)',
+    discountLabel: '渠道折扣倍率',
+    discountPlaceholder: '1.0 为原价，0.7 为七折',
+    billingTagLabel: '计费标签',
+    billingTagPlaceholder: '例如 vertex-claude（可选）',
     billingTagHint:
-      "Groups channels for per-user discounts and usage stats. It does not affect routing or retries. Letters, digits, '.', '_' and '-' only."
+      '用于用户折扣和用量统计，不影响路由和重试。支持字母、数字、点、下划线和短横线。'
   },
   billingTagDiscounts: {
     tagTitle: 'Billing tag discounts',
@@ -523,28 +523,28 @@ const zh = {
     retrySettings: '重试设置',
     retryKeywords: '重试关键词',
 
-    title: '渠道',
-    countSuffix: 'channels',
-    description: 'Manage AI channels and load balancing',
-    addNew: 'Add channel',
+    title: '渠道管理',
+    countSuffix: '个渠道',
+    description: '管理上游连接、模型分配和请求路由。',
+    addNew: '新建渠道',
     columns: {
       id: 'ID',
-      name: '名称',
-      group: 'Group',
-      type: 'Type',
-      priority: 'Priority',
-      weight: 'Weight',
+      name: '渠道名称',
+      group: '分组',
+      type: '类型',
+      priority: '优先级',
+      weight: '权重',
       status: '状态',
-      responseTime: 'Response time',
-      usedQuota: 'Used quota',
+      responseTime: '响应时间',
+      usedQuota: '已用额度',
       actions: '操作'
     },
     status: {
       enabled: '已启用',
-      manuallyDisabled: 'Manually disabled',
-      autoDisabled: 'Auto-disabled',
+      manuallyDisabled: '手动禁用',
+      autoDisabled: '自动禁用',
       unknown: '未知',
-      updating: 'Updating…'
+      updating: '更新中…'
     },
     bulk: {
       delete: '删除',
@@ -552,15 +552,15 @@ const zh = {
       enable: '启用'
     },
     response: {
-      untested: 'Untested',
-      excellent: 'Excellent',
-      good: 'Good',
-      fair: 'Fair',
-      slow: 'Needs optimization',
-      lastTest: 'Last tested'
+      untested: '未测试',
+      excellent: '优秀',
+      good: '良好',
+      fair: '一般',
+      slow: '较慢',
+      lastTest: '上次测试'
     },
     overlay: {
-      processing: 'Processing…'
+      processing: '处理中…'
     }
   }
 };

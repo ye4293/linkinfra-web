@@ -2,96 +2,93 @@ import { serverAuth } from '@/auth';
 import { consoleHeaders } from '@/app/lib/console-security';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
-import OptimizedChannelTable from '../tables/optimized-channel-table';
-import ChannelPageHeader from './channel-page-header';
-import { Separator } from '@/components/ui/separator';
 import { Channel } from '@/lib/types/channel';
 import { searchParamsCache } from '@/lib/searchparams';
-import { cache } from 'react';
+import ChannelTable from '../tables';
 
 const breadcrumbItems = [
   { title: 'Dashboard', link: '/dashboard' },
   { title: 'Channel', link: '/dashboard/channel' }
 ];
 
-type TChannelListingPage = {};
+// Only send fields used by the list to the browser. Keys and connection
+// settings belong to the authenticated edit page.
+function listItem(channel: Channel) {
+  const keys = channel.multi_key_info;
+  return {
+    id: channel.id!,
+    name: channel.name,
+    type: channel.type,
+    group: channel.group,
+    modelCount: channel.models?.split(',').filter((m) => m.trim()).length ?? 0,
+    status: channel.status,
+    auto_disabled_reason: channel.auto_disabled_reason,
+    auto_disabled_model: channel.auto_disabled_model,
+    auto_disabled_time: channel.auto_disabled_time,
+    response_time: channel.response_time,
+    test_time: channel.test_time,
+    used_quota: channel.used_quota,
+    priority: channel.priority,
+    weight: channel.weight,
+    multi_key_info: keys?.is_multi_key
+      ? {
+          is_multi_key: true,
+          key_count: keys.key_count,
+          enabled_key_count: keys.enabled_key_count,
+          key_selection_mode: keys.key_selection_mode
+        }
+      : undefined
+  };
+}
 
-// 缓存数据获取函数
-const getChannelData = cache(
-  async (params: URLSearchParams, headers: Record<string, string>) => {
-    try {
-      const baseUrl =
-        process.env.NEXT_PUBLIC_API_BASE_URL + `/api/channel/search?${params}`;
+export type ChannelListItem = ReturnType<typeof listItem>;
 
-      const res = await fetch(baseUrl, {
-        credentials: 'include',
-        headers,
-        cache: 'no-store',
-        redirect: 'error'
-      });
-
-      if (!res.ok) {
-        throw new Error(`HTTP error! status: ${res.status}`);
-      }
-
-      const { data } = await res.json();
-      return {
-        total: (data && data.total) || 0,
-        channels: (data && data.list) || ([] as Channel[])
-      };
-    } catch (error) {
-      console.error('Failed to fetch channel data:', error);
-      return { total: 0, channels: [] as Channel[] };
-    }
-  }
-);
-
-export default async function ChannelListingPage({}: TChannelListingPage) {
-  const page = searchParamsCache.get('page');
-  const search = searchParamsCache.get('q');
-  const status = searchParamsCache.get('status');
-  const type = searchParamsCache.get('type');
-  const pageLimit = searchParamsCache.get('limit');
-
+async function getChannelData(headers: Record<string, string>) {
+  const { page, limit, q, status, type } = searchParamsCache.all();
   const params = new URLSearchParams({
     page: String(page),
-    pagesize: String(pageLimit),
-    ...(search && { keyword: search }),
-    ...(status && { status: status }),
-    ...(type && { type: type })
+    pagesize: String(limit),
+    ...(q && { keyword: q }),
+    ...(status && { status }),
+    ...(type && { type })
   });
+  try {
+    const response = await fetch(
+      process.env.NEXT_PUBLIC_API_BASE_URL + '/api/channel/search?' + params,
+      { headers, cache: 'no-store', redirect: 'error' }
+    );
+    if (!response.ok) return null;
+    const { data, success } = await response.json();
+    if (!success || !Array.isArray(data?.list)) return null;
+    return {
+      channels: (data.list as Channel[]).map(listItem),
+      total: data.total as number,
+      typeCounts: (data.type_counts ?? {}) as Record<number, number>
+    };
+  } catch {
+    return null;
+  }
+}
 
+export default async function ChannelListingPage() {
   const session = await serverAuth();
-
   if (!session?.user?.accessToken) {
     return (
       <PageContainer>
-        <div className="py-8 text-center">
-          <p className="text-red-500">
-            Authentication failed. Please sign in again.
-          </p>
-        </div>
+        <p className="py-8 text-center text-destructive">
+          Authentication failed. Please sign in again.
+        </p>
       </PageContainer>
     );
   }
-
-  const { total: totalData, channels } = await getChannelData(
-    params,
-    consoleHeaders(session)
-  );
-
+  const result = await getChannelData(consoleHeaders(session));
   return (
-    <PageContainer scrollable>
-      <div className="space-y-4">
+    <PageContainer scrollable={false}>
+      <div className="space-y-5 px-1 py-2 md:p-0">
         <Breadcrumbs items={breadcrumbItems} />
-        <ChannelPageHeader
-          total={totalData}
+        <ChannelTable
+          result={result}
           canEditSettings={session.user.role === 100}
-        />
-        <Separator />
-        <OptimizedChannelTable
-          initialData={channels}
-          initialTotal={totalData}
         />
       </div>
     </PageContainer>

@@ -1,6 +1,22 @@
 'use client';
 
 import React, { useEffect, useState, useRef } from 'react';
+import Link from 'next/link';
+import { toast } from 'sonner';
+import {
+  Cable,
+  Check,
+  Layers3,
+  Loader2,
+  Network,
+  Radio,
+  Route,
+  Settings2,
+  ShieldCheck
+} from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Switch } from '@/components/ui/switch';
+import ChannelModelPicker from './channel-model-picker';
 import { useParams, useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -50,118 +66,126 @@ const classificationName = z
   )
   .optional();
 
-const createFormSchema = (zh: boolean) => z
-  .object({
-    type: z.string().min(1, {
-      message: 'Type is required.'
-    }),
-    name: z.string().min(1, {
-      message: 'Name is required.'
-    }),
-    groups: z.array(z.string()).min(1, {
-      message: 'Please select at least one group.'
-    }),
-    key: z.string().optional(),
-    // 新增批量创建相关字段
-    batch_create: z.boolean().default(false),
-    aggregate_mode: z.boolean().default(false),
-    batch_keys: z.string().optional(),
-    // 多密钥配置选项
-    key_selection_mode: z.number().default(1), // 0=轮询, 1=随机
-    batch_import_mode: z.number().default(1), // 0=覆盖, 1=追加
-    // Vertex AI 配置选项（移除，直接同时支持手动输入和文件上传）
-    // key: z.string().superRefine((val, ctx) => {
-    //   const type = (ctx.path[0] === 'type') ? ctx.path[0] : '';
-    //   if (type !== '33' && type !== '42' && !val) {
-    //     ctx.addIssue({
-    //       code: z.ZodIssueCode.custom,
-    //       message: 'Key is required for this channel type.'
-    //     });
-    //   }
-    // }),
+const createFormSchema = (zh: boolean) =>
+  z
+    .object({
+      type: z.string().min(1, {
+        message: zh ? '请选择渠道类型' : 'Type is required.'
+      }),
+      name: z.string().min(1, {
+        message: zh ? '请填写渠道名称' : 'Name is required.'
+      }),
+      groups: z.array(z.string()).min(1, {
+        message: zh ? '请至少选择一个分组' : 'Please select at least one group.'
+      }),
+      key: z.string().optional(),
+      // 新增批量创建相关字段
+      batch_create: z.boolean().default(false),
+      aggregate_mode: z.boolean().default(false),
+      batch_keys: z.string().optional(),
+      // 多密钥配置选项
+      key_selection_mode: z.number().default(1), // 0=轮询, 1=随机
+      batch_import_mode: z.number().default(1), // 0=覆盖, 1=追加
+      // Vertex AI 配置选项（移除，直接同时支持手动输入和文件上传）
+      // key: z.string().superRefine((val, ctx) => {
+      //   const type = (ctx.path[0] === 'type') ? ctx.path[0] : '';
+      //   if (type !== '33' && type !== '42' && !val) {
+      //     ctx.addIssue({
+      //       code: z.ZodIssueCode.custom,
+      //       message: 'Key is required for this channel type.'
+      //     });
+      //   }
+      // }),
 
-    base_url: z.string().optional(),
-    proxy: z.string().trim().refine(
-      isChannelProxy,
-      zh
-        ? '请填写有效的代理地址，不能包含路径、查询参数或片段。'
-        : 'Enter a valid proxy URL without a path, query or fragment.'
-    ),
-    other: z.string().optional(),
-    region: z.string().optional(),
-    provider_group: classificationName,
-    source: classificationName,
-    provider: z.string().trim().max(128).optional(),
-    // 计费标签：只用于用户折扣和消耗统计，不参与选渠与重试
-    billing_tag: z
-      .string()
-      .trim()
-      .max(BILLING_TAG_MAX_LENGTH, {
-        message: `Billing tag cannot exceed ${BILLING_TAG_MAX_LENGTH} characters.`
-      })
-      .regex(BILLING_TAG_INPUT_PATTERN, {
-        message:
-          "Billing tag may only contain letters, digits, '.', '_' and '-'."
-      })
-      .optional(),
-    ak: z.string().optional(),
-    sk: z.string().optional(),
-    vertex_ai_project_id: z.string().optional(),
-    vertex_ai_adc: z.string().optional(),
-    google_storage: z.string().optional(),
-    // Vertex AI 新增配置
-    vertex_key_type: z.enum(['json', 'api_key']).optional(), // 密钥格式
-    vertex_model_region: z.string().optional(), // 模型专用区域 JSON
-    // AWS Bedrock 密钥格式
-    aws_key_type: z.string().optional(), // ak_sk 或 api_key，空则自动识别
-    user_id: z.string().optional(),
-    model_mapping: z.string().optional(),
-    header_override: z.string().optional(), // 自定义请求头覆盖
-    models: z.array(z.string(), {
-      required_error: 'Please select at least one model.'
-    }),
-    customModelName: z.string().optional(),
-    priority: z
-      .number()
-      .min(0, {
-        message: 'Priority must be 0 or greater.'
-      })
-      .optional(),
-    weight: z
-      .number()
-      .min(0, {
-        message: 'Weight must be 0 or greater.'
-      })
-      .optional(),
-    discount: z
-      .number()
-      .min(0.01, {
-        message: 'Discount multiplier must be greater than 0.'
-      })
-      .max(1, {
-        message: 'Discount multiplier cannot exceed 1.'
-      })
-      .optional(),
-    auto_disabled: z.boolean().default(true),
-    auto_enabled: z.boolean().default(true),
-    // 测试模型：指定自动测试渠道时使用的模型名
-    test_model: z.string().optional(),
-    // 支持 Token 计数功能（Anthropic、AWS Claude 和 Vercel）
-    support_count_tokens: z.boolean().default(false),
-    // Beta 过滤模式（Anthropic、AWS Claude、Vertex AI 和 Vercel）
-    beta_filter_mode: z.string().optional()
+      base_url: z.string().optional(),
+      proxy: z
+        .string()
+        .trim()
+        .refine(
+          isChannelProxy,
+          zh
+            ? '请填写有效的代理地址，不能包含路径、查询参数或片段。'
+            : 'Enter a valid proxy URL without a path, query or fragment.'
+        ),
+      other: z.string().optional(),
+      region: z.string().optional(),
+      provider_group: classificationName,
+      source: classificationName,
+      provider: z.string().trim().max(128).optional(),
+      // 计费标签：只用于用户折扣和消耗统计，不参与选渠与重试
+      billing_tag: z
+        .string()
+        .trim()
+        .max(BILLING_TAG_MAX_LENGTH, {
+          message: `Billing tag cannot exceed ${BILLING_TAG_MAX_LENGTH} characters.`
+        })
+        .regex(BILLING_TAG_INPUT_PATTERN, {
+          message:
+            "Billing tag may only contain letters, digits, '.', '_' and '-'."
+        })
+        .optional(),
+      ak: z.string().optional(),
+      sk: z.string().optional(),
+      vertex_ai_project_id: z.string().optional(),
+      vertex_ai_adc: z.string().optional(),
+      google_storage: z.string().optional(),
+      // Vertex AI 新增配置
+      vertex_key_type: z.enum(['json', 'api_key']).optional(), // 密钥格式
+      vertex_model_region: z.string().optional(), // 模型专用区域 JSON
+      // AWS Bedrock 密钥格式
+      aws_key_type: z.string().optional(), // ak_sk 或 api_key，空则自动识别
+      user_id: z.string().optional(),
+      model_mapping: z.string().optional(),
+      header_override: z.string().optional(), // 自定义请求头覆盖
+      models: z.array(z.string(), {
+        required_error: zh
+          ? '请至少选择一个模型'
+          : 'Please select at least one model.'
+      }),
+      customModelName: z.string().optional(),
+      priority: z
+        .number()
+        .min(0, {
+          message: 'Priority must be 0 or greater.'
+        })
+        .optional(),
+      weight: z
+        .number()
+        .min(0, {
+          message: 'Weight must be 0 or greater.'
+        })
+        .optional(),
+      discount: z
+        .number()
+        .min(0.01, {
+          message: 'Discount multiplier must be greater than 0.'
+        })
+        .max(1, {
+          message: 'Discount multiplier cannot exceed 1.'
+        })
+        .optional(),
+      auto_disabled: z.boolean().default(true),
+      auto_enabled: z.boolean().default(true),
+      // 测试模型：指定自动测试渠道时使用的模型名
+      test_model: z.string().optional(),
+      // 支持 Token 计数功能（Anthropic、AWS Claude 和 Vercel）
+      support_count_tokens: z.boolean().default(false),
+      // Beta 过滤模式（Anthropic、AWS Claude、Vertex AI 和 Vercel）
+      beta_filter_mode: z.string().optional()
 
-    // company: z.string().min(1, {
-    //   message: 'Company name is required.'
-    // }),
-    // gender: z.enum(['male', 'female', 'other'], {
-    //   required_error: 'Please select a gender.'
-    // })
-  })
-  .refine((values) => !values.source || !!values.provider_group, {
-    path: ['provider_group'],
-    message: '填写子来源时，请同时填写 Provider 大类。'
-  });
+      // company: z.string().min(1, {
+      //   message: 'Company name is required.'
+      // }),
+      // gender: z.enum(['male', 'female', 'other'], {
+      //   required_error: 'Please select a gender.'
+      // })
+    })
+    .refine((values) => !values.source || !!values.provider_group, {
+      path: ['provider_group'],
+      message: zh
+        ? '填写子来源时，请同时填写供应商大类。'
+        : 'A source requires a provider group.'
+    });
 
 interface ModelOption {
   id: string;
@@ -193,13 +217,106 @@ interface ParamsOption extends Omit<Channel, 'type'> {
   batch_import_mode?: number;
 }
 
+const routingFields = [
+  'priority',
+  'weight',
+  'auto_disabled',
+  'auto_enabled',
+  'test_model',
+  'discount',
+  'billing_tag',
+  'support_count_tokens',
+  'beta_filter_mode'
+];
+const modelFields = [
+  'models',
+  'customModelName',
+  'model_mapping',
+  'header_override'
+];
+const columnLayout =
+  'grid items-start gap-5 grid-cols-[repeat(auto-fit,minmax(min(100%,23rem),1fr))]';
+const sectionClass =
+  'min-w-0 space-y-5 rounded-xl border bg-card p-4 shadow-sm sm:p-6 [&_p]:text-[13px] [&_p]:leading-5';
+const headingClass =
+  'flex items-center gap-2 border-b pb-4 text-base font-semibold [&_svg]:size-[18px] [&_svg]:text-primary';
+
+function fieldTab(name: string) {
+  return routingFields.includes(name)
+    ? 'routing'
+    : modelFields.includes(name)
+    ? 'models'
+    : 'basic';
+}
+
 export default function ChannelForm() {
+  const [tab, setTab] = useState('basic');
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function revealError(field: string) {
+    setTab(fieldTab(field));
+    requestAnimationFrame(() => {
+      const control = formRef.current?.querySelector<HTMLElement>(
+        '[data-state="active"][role="tabpanel"] [aria-invalid="true"]'
+      );
+      control?.scrollIntoView({ block: 'center' });
+      control?.focus({ preventScroll: true });
+    });
+  }
+
   const router = useRouter();
   const { channelId } = useParams();
   const { t, lang } = useLocale();
   const zh = lang === 'zh';
   const formSchema = React.useMemo(() => createFormSchema(zh), [zh]);
 
+  const form = useForm<z.infer<typeof formSchema>>({
+    resolver: zodResolver(formSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      type: '',
+      name: '',
+      groups: [],
+      key: '',
+      batch_create: false,
+      aggregate_mode: false,
+      batch_keys: undefined,
+      key_selection_mode: 1,
+      batch_import_mode: 1,
+      base_url: '',
+      proxy: '',
+      other: undefined,
+      region: undefined,
+      ak: undefined,
+      sk: undefined,
+      vertex_ai_project_id: undefined,
+      vertex_ai_adc: undefined,
+      google_storage: undefined,
+      vertex_key_type: 'json',
+      vertex_model_region: undefined,
+      aws_key_type: undefined,
+      user_id: undefined,
+      model_mapping: '',
+      header_override: '',
+      models: undefined,
+      customModelName: '',
+      priority: 0,
+      weight: 0,
+      discount: 1,
+      auto_disabled: true,
+      auto_enabled: true,
+      test_model: '',
+      support_count_tokens: false,
+      provider_group: '',
+      source: '',
+      provider: '',
+      billing_tag: '',
+      beta_filter_mode: 'none'
+    }
+  });
+
+  const { reset } = form;
+  const [loadError, setLoadError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
@@ -225,13 +342,6 @@ export default function ChannelForm() {
     Array<{ model: string; region: string }>
   >([]);
 
-  // 模型搜索相关状态
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<ModelOption[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [showSearchResults, setShowSearchResults] = useState(false);
-  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
   // 获取上游模型列表相关状态
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
   const [modelSelectModalOpen, setModelSelectModalOpen] = useState(false);
@@ -253,81 +363,12 @@ export default function ChannelForm() {
   const [isDetecting, setIsDetecting] = useState(false);
   const [isApplyingUpstream, setIsApplyingUpstream] = useState(false);
 
-  // 复制到剪贴板的功能
-  const copyToClipboard = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      // 显示复制成功提示
-      const notification = document.createElement('div');
-      notification.className =
-        'fixed top-4 right-4 z-50 rounded-lg bg-green-500 px-4 py-2 text-white shadow-lg transition-all duration-300 transform translate-x-0';
-      notification.textContent = `Copied: ${text}`;
-      document.body.appendChild(notification);
-
-      // 3秒后移除提示
-      setTimeout(() => {
-        notification.style.transform = 'translateX(100%)';
-        setTimeout(() => {
-          if (document.body.contains(notification)) {
-            document.body.removeChild(notification);
-          }
-        }, 300);
-      }, 2000);
-    } catch (err) {
-      console.error('Copy failed:', err);
-      alert(`Copy failed: ${text}`);
-    }
-  };
-
-  // 模型搜索功能
-  const searchModels = async (query: string) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      setShowSearchResults(false);
-      return;
-    }
-
-    setIsSearching(true);
-    setShowSearchResults(true);
-
-    try {
-      // 首先从本地已有的模型选项中搜索
-      const localResults = modelOptions.filter((model) =>
-        model.id.toLowerCase().includes(query.toLowerCase())
-      );
-
-      // 模拟API搜索（可以根据需要实现真正的API调用）
-      // 这里您可以调用实际的搜索API
-      setSearchResults(localResults);
-
-      // 如果需要从服务器搜索更多模型，可以在这里添加API调用
-      // const apiResults = await fetch(`/api/models/search?q=${encodeURIComponent(query)}`);
-      // const moreResults = await apiResults.json();
-      // setSearchResults([...localResults, ...moreResults.data]);
-    } catch (error) {
-      console.error('搜索模型失败:', error);
-      // 搜索失败时至少显示本地结果
-      const localResults = modelOptions.filter((model) =>
-        model.id.toLowerCase().includes(query.toLowerCase())
-      );
-      setSearchResults(localResults);
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  // 添加搜索结果中的模型到已选择列表
-  const addModelFromSearch = (modelId: string, currentModels: string[]) => {
-    if (!currentModels.includes(modelId)) {
-      const newModels = [...currentModels, modelId];
-      return newModels;
-    }
-    return currentModels;
-  };
-
   // 获取上游模型列表
   const fetchUpstreamModels = async () => {
-    if (!(await form.trigger('proxy', { shouldFocus: true }))) return;
+    if (!(await form.trigger('proxy'))) {
+      revealError('proxy');
+      return;
+    }
     const proxy = form.getValues('proxy').trim();
     setIsFetchingModels(true);
     try {
@@ -350,8 +391,10 @@ export default function ChannelForm() {
         const channelType = form.getValues('type');
 
         if (!key) {
-          const { toast } = await import('sonner');
-          toast.error('Enter an API key first.');
+          const message = zh ? '请先填写 API 密钥' : 'Enter an API key first.';
+          form.setError('key', { message });
+          revealError('key');
+          toast.error(message);
           setIsFetchingModels(false);
           return;
         }
@@ -377,17 +420,18 @@ export default function ChannelForm() {
         setFetchedModels(uniqueModels);
         setModelSelectModalOpen(true);
 
-        const { toast } = await import('sonner');
-        toast.success(`Fetched ${uniqueModels.length} models.`);
+        toast.success(
+          zh
+            ? '已获取 ' + uniqueModels.length + ' 个模型'
+            : 'Fetched ' + uniqueModels.length + ' models.'
+        );
       } else {
-        const { toast } = await import('sonner');
         toast.error(
-          channelError(data) || (zh ? '获取模型失败。' : 'Failed to load models.')
+          channelError(data) ||
+            (zh ? '获取模型失败。' : 'Failed to load models.')
         );
       }
     } catch (error: any) {
-      console.error('Failed to fetch upstream models:', error);
-      const { toast } = await import('sonner');
       toast.error(error.message || 'Failed to load models.');
     } finally {
       setIsFetchingModels(false);
@@ -411,18 +455,15 @@ export default function ChannelForm() {
           removeModels: data.data.remove_models || [],
           lastCheckTime: data.data.last_check_time || 0
         });
-        const { toast } = await import('sonner');
         const addCount = (data.data.add_models || []).length;
         const rmCount = (data.data.remove_models || []).length;
         toast.success(
           `Scan complete: ${addCount} added, ${rmCount} to remove.`
         );
       } else {
-        const { toast } = await import('sonner');
         toast.error(data.message || 'Scan failed.');
       }
     } catch (e: any) {
-      const { toast } = await import('sonner');
       toast.error(e.message || 'Scan failed.');
     } finally {
       setIsDetecting(false);
@@ -459,18 +500,15 @@ export default function ChannelForm() {
           removeModels: data.data.remaining_remove_models || [],
           lastCheckTime: Math.floor(Date.now() / 1000)
         });
-        const { toast } = await import('sonner');
         toast.success(
           `Applied: ${(data.data.added_models || []).length} added, ${
             (data.data.removed_models || []).length
           } removed.`
         );
       } else {
-        const { toast } = await import('sonner');
         toast.error(data.message || 'Apply failed.');
       }
     } catch (e: any) {
-      const { toast } = await import('sonner');
       toast.error(e.message || 'Apply failed.');
     } finally {
       setIsApplyingUpstream(false);
@@ -484,7 +522,7 @@ export default function ChannelForm() {
     const mergedModels = Array.from(
       new Set([...currentModels, ...selectedModels])
     );
-    form.setValue('models', mergedModels);
+    form.setValue('models', mergedModels, { shouldValidate: true });
     setModelSelectModalOpen(false);
   };
 
@@ -519,8 +557,10 @@ export default function ChannelForm() {
       // 注意：这里简化处理，实际项目中可能需要更精确的匹配和删除逻辑
       // 由于JSON内容可能被修改过，这里只是提示用户手动检查
       if (isBatchCreate || isAggregateMode || isMultiKey) {
-        console.log(
-          `已删除文件 ${removedFile.fileName} (${removedFile.projectId})，请检查相应的密钥字段是否需要手动调整`
+        toast.info(
+          zh
+            ? '文件已移除，请核对密钥列表。'
+            : 'File removed. Review the key list.'
         );
       } else {
         // 单个渠道创建模式下，如果删除的是当前使用的文件，清空相关字段
@@ -534,7 +574,9 @@ export default function ChannelForm() {
   };
 
   useEffect(() => {
+    let cancelled = false;
     setIsLoading(true);
+    setLoadError(false);
 
     const initializeData = async () => {
       try {
@@ -564,10 +606,7 @@ export default function ChannelForm() {
           requests.push(
             fetch(`/api/channel/${channelId}`, { credentials: 'include' })
               .then((res) => res.json())
-              .then(({ data }) => {
-                setChannelData(data);
-                return data;
-              })
+              .then(({ data }) => data)
           );
         }
 
@@ -578,29 +617,26 @@ export default function ChannelForm() {
           modelData,
           relatedModelsData,
           channelData
-        ] = await Promise.all(requests).finally(() => {
-          setIsLoading(false);
-        });
-
-        // const modelMap = modelData.map((item: any) => [item.id, item]);
-        // console.log('modelMap', modelMap);
-        // const modelMap1 = new Map(modelMap);
-        // console.log('modelMap1', modelMap1);
-        // const modelMap2 = modelMap1.values();
-        // console.log('modelMap2', modelMap2);
-        // const modelMap3 = Array.from(modelMap2);
-        // console.log('modelMap3', modelMap3);
+        ] = await Promise.all(requests);
+        if (cancelled) return;
+        if (channelId !== 'create' && !channelData?.id) {
+          setLoadError(true);
+          return;
+        }
+        setChannelData(channelData ?? null);
 
         // 更新状态
-        setModelTypes(modelTypesData);
-        setGroupOptions(groupData);
+        setModelTypes(modelTypesData ?? []);
+        setGroupOptions(groupData ?? []);
         // 模型数据去重
         setModelOptions(
           Array.from(
-            new Map(modelData.map((item: any) => [item.id, item])).values()
+            new Map(
+              (modelData ?? []).map((item: any) => [item.id, item])
+            ).values()
           ) as ModelOption[]
         );
-        setRelatedModels(relatedModelsData);
+        setRelatedModels(relatedModelsData ?? {});
 
         // 如果有渠道数据，填充表单
         if (channelData) {
@@ -611,7 +647,7 @@ export default function ChannelForm() {
               config = JSON.parse(channelData.config);
             }
           } catch (error) {
-            console.log('Failed to parse channel config:', error);
+            // Preserve the existing fallback for older records without JSON configuration.
           }
 
           // 处理 auto_disabled 字段的类型转换
@@ -641,14 +677,17 @@ export default function ChannelForm() {
             }
           }
 
-          form.reset({
+          reset({
             type: String(channelData.type),
             name: channelData.name,
             groups:
               channelData.group
                 ?.split(',')
                 .filter((g: string) => g.trim() !== '') || [],
-            key: channelData.key,
+            // 多密钥编辑框只接收本次新增或替换的密钥，避免保存其他设置时重复导入。
+            key: channelData.multi_key_info?.is_multi_key
+              ? ''
+              : channelData.key ?? '',
             base_url: channelData.base_url,
             proxy: config.proxy || '',
             other: channelData.other,
@@ -675,7 +714,7 @@ export default function ChannelForm() {
             model_mapping: channelData.model_mapping || '',
             header_override: channelData.header_override || '',
             models: channelData.models?.split(',') || [],
-            customModelName: channelData.customModelName,
+            customModelName: channelData.customModelName || '',
             priority: channelData.priority || 0,
             weight: channelData.weight || 0,
             discount: channelData.discount ?? 1,
@@ -733,7 +772,7 @@ export default function ChannelForm() {
               );
               setVertexModelRegions(regions);
             } catch (e) {
-              console.log('Failed to parse vertex_model_region');
+              // Leave malformed mappings available in the manual editor.
             }
           }
 
@@ -742,13 +781,18 @@ export default function ChannelForm() {
             setVertexInputMode('manual');
           }
         }
-      } catch (error) {
-        console.error('Error initializing data:', error);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
     };
 
-    initializeData();
-  }, [channelId]);
+    void initializeData();
+    return () => {
+      cancelled = true;
+    };
+  }, [channelId, reset]);
 
   // 加载已有的计费标签；只用于输入联想，失败不影响表单
   useEffect(() => {
@@ -768,50 +812,6 @@ export default function ChannelForm() {
     };
   }, []);
 
-  const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      type: undefined,
-      name: undefined,
-      groups: undefined,
-      key: undefined,
-      batch_create: false,
-      aggregate_mode: false,
-      batch_keys: undefined,
-      key_selection_mode: 1,
-      batch_import_mode: 1,
-      base_url: undefined,
-      proxy: '',
-      other: undefined,
-      region: undefined,
-      ak: undefined,
-      sk: undefined,
-      vertex_ai_project_id: undefined,
-      vertex_ai_adc: undefined,
-      google_storage: undefined,
-      vertex_key_type: 'json',
-      vertex_model_region: undefined,
-      aws_key_type: undefined,
-      user_id: undefined,
-      model_mapping: undefined,
-      header_override: undefined,
-      models: undefined,
-      customModelName: undefined,
-      priority: 0,
-      weight: 0,
-      discount: 1,
-      auto_disabled: true,
-      auto_enabled: true,
-      test_model: '',
-      support_count_tokens: false,
-      provider_group: '',
-      source: '',
-      provider: '',
-      billing_tag: '',
-      beta_filter_mode: 'none'
-    }
-  });
-
   const handleTypeInputChange = (value: string) => {
     if (value !== '3') {
       form.setValue('other', '');
@@ -821,6 +821,9 @@ export default function ChannelForm() {
         (option) => String(option.value) === value
       );
       form.setValue('base_url', selectedType?.base_url || '');
+    }
+    if (value === '43' && !form.getValues('models')) {
+      form.setValue('models', [], { shouldValidate: true });
     }
     if (value === '50') {
       form.setValue('models', relatedModels[value] || []);
@@ -848,7 +851,6 @@ export default function ChannelForm() {
       }
     } catch (error) {
       // JSON解析失败时不做处理，用户可能还在输入过程中
-      console.log('JSON parsing in progress or invalid format');
     }
   };
 
@@ -872,9 +874,7 @@ export default function ChannelForm() {
 
   // 通用的Vertex AI JSON文件上传处理
   const handleVertexAiFileUpload = async (files: File[]) => {
-
     if (files.length === 0) {
-      console.log('⚠️ No files provided');
       return;
     }
 
@@ -889,9 +889,6 @@ export default function ChannelForm() {
       const isMultiKey = (channelData as any)?.multi_key_info?.is_multi_key;
 
       for (const file of files) {
-        console.log(
-          `🔍 处理文件: ${file.name}, 大小: ${file.size} bytes, 类型: ${file.type}`
-        );
         try {
           // 检查文件大小（可选，防止过大文件导致浏览器卡顿）
           if (file.size > 10 * 1024 * 1024) {
@@ -999,10 +996,6 @@ export default function ChannelForm() {
           // 兼容性：暂时保留adc字段，用于前端显示
           form.setValue('vertex_ai_adc', jsonContents[0]);
 
-          console.log(
-            `✅ Vertex AI凭证已设置到key字段，项目ID: ${firstJsonData.project_id}`
-          );
-
           // 确保region为global
           if (!form.getValues('region')) {
             form.setValue('region', 'global');
@@ -1044,7 +1037,6 @@ export default function ChannelForm() {
 
       alert(message);
     } catch (error) {
-      console.error('Failed to parse Vertex AI JSON files:', error);
       alert(
         `❌ Parse failed: ${
           error instanceof Error ? error.message : 'Unknown error.'
@@ -1168,9 +1160,29 @@ export default function ChannelForm() {
       case '51':
         return 'Enter your Vercel AI Gateway API key.';
       default:
-        return 'Enter the API key for this channel.';
+        return zh
+          ? '输入上游提供的 API 密钥'
+          : 'Enter the API key for this channel.';
     }
   };
+
+  if (loadError) {
+    return (
+      <div
+        role="alert"
+        className="mt-6 space-y-4 rounded-xl border p-8 text-center"
+      >
+        <p>
+          {zh
+            ? '无法加载渠道配置，请重试。'
+            : 'Unable to load channel settings.'}
+        </p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {zh ? '重新加载' : 'Reload'}
+        </Button>
+      </div>
+    );
+  }
 
   if (isLoading && channelId !== 'create') {
     return (
@@ -1206,7 +1218,8 @@ export default function ChannelForm() {
       const error = zh
         ? '代理地址无效或不允许访问。内网代理需在后端 UPSTREAM_ALLOWED_IPS 中放行对应 IP。'
         : 'Invalid or blocked proxy. Private IPs must be listed in UPSTREAM_ALLOWED_IPS on the server.';
-      form.setError('proxy', { message: error }, { shouldFocus: true });
+      form.setError('proxy', { message: error });
+      revealError('proxy');
       return error;
     }
     return message;
@@ -1219,11 +1232,8 @@ export default function ChannelForm() {
   }
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
-    console.log('=== 开始提交 ===');
-
     // 防止重复提交
     if (isSubmitting) {
-      console.log('正在提交中，忽略重复提交');
       return;
     }
 
@@ -1276,15 +1286,6 @@ export default function ChannelForm() {
         values.batch_create && hasValidKeys && channelId === 'create';
       const isAggregateMode = isBatchCreate && values.aggregate_mode;
 
-      // 添加调试信息
-      console.log('=== 调试信息 ===');
-      console.log('values.batch_create:', values.batch_create);
-      console.log('values.aggregate_mode:', values.aggregate_mode);
-      console.log('channelId:', channelId);
-      console.log('isVertexAIAPIKeyMode:', isVertexAIAPIKeyMode);
-      console.log('isBatchCreate:', isBatchCreate);
-      console.log('isAggregateMode:', isAggregateMode);
-
       // 根据渠道类型使用正确的密钥解析逻辑
       let keys: string[] = [];
       if (isVertexAI) {
@@ -1329,13 +1330,7 @@ export default function ChannelForm() {
               }
             }
             keys = jsonObjects;
-            console.log(
-              'Vertex AI JSON 模式 - 解析到',
-              keys.length,
-              '个 JSON 凭证'
-            );
           } catch (error) {
-            console.error('解析Vertex AI JSON时出错:', error);
             // 回退到简单计数
             keys = [];
           }
@@ -1347,7 +1342,6 @@ export default function ChannelForm() {
           .map((key) => key.trim())
           .filter((key) => key.length > 0);
       }
-      console.log('keys.length:', keys.length);
 
       const buildConfig = () => {
         const config: any = {};
@@ -1415,14 +1409,12 @@ export default function ChannelForm() {
         auto_disabled: values.auto_disabled ?? true,
         auto_enabled: values.auto_enabled ?? true,
         test_model: values.test_model || '',
-        key_selection_mode: values.key_selection_mode || 1,
-        batch_import_mode: values.batch_import_mode || 1
+        key_selection_mode: values.key_selection_mode ?? 1,
+        batch_import_mode: values.batch_import_mode ?? 1
       };
 
       if (isAggregateMode) {
         // --- 1. 密钥聚合模式 ---
-        console.log('=== 执行路径：密钥聚合模式 ===');
-
 
         if (keys.length === 0) {
           throw new Error('Enter at least one valid key.');
@@ -1434,7 +1426,6 @@ export default function ChannelForm() {
           key: keys.join('\n')
         };
 
-        console.log('Sending aggregate create request...');
         const res = await fetch(`/api/channel`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1452,8 +1443,6 @@ export default function ChannelForm() {
         router.back();
       } else if (isBatchCreate) {
         // --- 2. 优化后的普通批量创建模式 ---
-        console.log('=== 执行路径：普通批量创建模式 ===');
-        console.log('=== 优化后的批量创建模式（分批串行处理）===');
         if (keys.length === 0) {
           throw new Error('Enter at least one valid key.');
         }
@@ -1534,19 +1523,18 @@ export default function ChannelForm() {
         }
       } else {
         // --- 3. 单个创建/编辑模式 ---
-        console.log('=== 执行路径：单个创建/编辑模式 ===');
-
 
         const isExistingMultiKey = (channelData as any)?.multi_key_info
           ?.is_multi_key;
-        console.log('isExistingMultiKey:', isExistingMultiKey);
 
         const params = {
           type: Number(values.type),
           name: values.name,
           group: values.groups.filter((g: string) => g.trim() !== '').join(','),
           models: finalModels.join(','),
-          key: values.key || '',
+          ...(!isExistingMultiKey || values.key?.trim()
+            ? { key: values.key || '' }
+            : {}),
           base_url: values.base_url || '',
           other: values.other || '',
           config: buildConfig(),
@@ -1578,7 +1566,6 @@ export default function ChannelForm() {
           })
         };
 
-
         const res = await fetch(`/api/channel`, {
           method: (channelData as any)?.id ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1593,7 +1580,6 @@ export default function ChannelForm() {
         router.back();
       }
     } catch (error) {
-      console.error('Submit error:', error);
       alert(
         `Operation failed: ${
           error instanceof Error ? error.message : 'Unknown error.'
@@ -1605,1151 +1591,189 @@ export default function ChannelForm() {
     }
   }
 
+  const creating = channelId === 'create';
+  const batch = creating && form.watch('batch_create');
+  const showModels = form.watch('type') !== '43';
+  const models = form.watch('models') ?? [];
+  const tabs = [
+    { value: 'basic', label: zh ? '基本配置' : 'Connection', icon: Cable },
+    ...(showModels
+      ? [
+          {
+            value: 'models',
+            label: zh ? '模型与映射' : 'Models',
+            icon: Layers3
+          }
+        ]
+      : []),
+    { value: 'routing', label: zh ? '路由与权重' : 'Routing', icon: Route },
+    { value: 'patrol', label: zh ? '上游巡检' : 'Checks', icon: Radio }
+  ];
+  const errorTabs = new Set<string>(
+    Object.keys(form.formState.errors).map(fieldTab)
+  );
+
   return (
-    <div className="mx-auto w-full max-w-6xl">
-      <Card className="border-gray-200 shadow-sm dark:border-gray-800">
-        <CardHeader className="gap-3 border-b p-4 sm:p-6">
-          <CardTitle className="text-xl font-semibold">
-            {channelId !== 'create'
-              ? zh
-                ? '编辑渠道'
-                : 'Edit channel'
-              : t.channelPage.addNew}
-          </CardTitle>
-          <nav
-            className="flex flex-wrap gap-1"
-            aria-label={zh ? '渠道配置' : 'Channel configuration'}
+    <div>
+      <Form {...form}>
+        <form
+          noValidate
+          ref={formRef}
+          onSubmit={form.handleSubmit(onSubmit, (errors) => {
+            const field = Object.keys(errors)[0];
+            if (field) revealError(field);
+          })}
+        >
+          <Tabs
+            value={tab}
+            onValueChange={(value) => {
+              setTab(value);
+              formRef.current?.scrollIntoView({ block: 'start' });
+            }}
           >
-            {[
-              ['basic', zh ? '基本配置' : 'Connection'],
-              ['routing', zh ? '路由与权重' : 'Routing'],
-              ...(form.watch('type') !== '43'
-                ? [['models', zh ? '模型与映射' : 'Models']]
-                : []),
-              ['patrol', zh ? '上游巡检' : 'Upstream checks'],
-              ['save', zh ? '保存设置' : 'Save settings']
-            ].map(([id, label]) => (
-              <a
-                key={id}
-                className="rounded-md bg-muted px-3 py-1.5 text-sm font-medium hover:bg-accent hover:text-primary focus-visible:ring-2"
-                href={'#channel-' + id}
-              >
-                {label}
-              </a>
-            ))}
-          </nav>
-        </CardHeader>
-        <CardContent className="p-3 sm:p-6">
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-              {/* 主要配置区域 */}
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                <div className="space-y-6">
-                  <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
-                    <h3
-                      id="channel-basic"
-                      className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
-                    >
-                      {zh ? '基本配置' : 'Basic configuration'}
-                    </h3>
-                    <div className="space-y-4">
-                      <FormField
-                        control={form.control}
-                        name="type"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                              Channel type
-                            </FormLabel>
-                            <Select
-                              onValueChange={(value) => {
-                                field.onChange(value);
-                                handleTypeInputChange(value);
-                              }}
-                              value={field.value}
-                            >
-                              <FormControl>
-                                <SelectTrigger className="border-gray-300 focus:border-gray-500 focus:ring-gray-200">
-                                  <SelectValue placeholder="Select channel type" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent style={{ height: '300px' }}>
-                                {modelTypes.map((item) => (
-                                  <SelectItem
-                                    key={item.key}
-                                    value={`${item.value}`}
-                                  >
-                                    {item.text}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="name"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                              Channel name
-                            </FormLabel>
-                            <FormControl>
-                              <Input
-                                className="border-gray-300 focus:border-gray-500 focus:ring-gray-200"
-                                placeholder="Enter a channel name"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      {(['provider_group', 'source'] as const).map((name) => (
-                        <FormField
-                          key={name}
-                          control={form.control}
-                          name={name}
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>
-                                {name === 'provider_group'
-                                  ? 'Provider 大类'
-                                  : '子来源（Source）'}
-                              </FormLabel>
-                              <FormControl>
-                                <Input
-                                  {...field}
-                                  placeholder={
-                                    name === 'provider_group'
-                                      ? 'openai'
-                                      : '低价渠道'
-                                  }
-                                />
-                              </FormControl>
-                              <FormDescription>
-                                {name === 'provider_group'
-                                  ? '客户可在 API Key 上选择整个大类。'
-                                  : '同一大类中可单独选择的来源，显示在消费日志中。'}
-                              </FormDescription>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      ))}
-
-                      <FormField
-                        control={form.control}
-                        name="provider"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>状态兼容组（内部 Provider）</FormLabel>
-                            <FormControl>
-                              <Input
-                                placeholder="例如 openai 或 azure"
-                                {...field}
-                              />
-                            </FormControl>
-                            <p className="text-sm text-muted-foreground">
-                              填写已验证兼容的资源标识。留空时，无状态请求可跨大类重试，带状态的
-                              Responses 历史固定在原渠道。
-                            </p>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="groups"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                              Channel group
-                            </FormLabel>
-                            <FormControl>
-                              <div className="flex flex-row flex-wrap gap-3">
-                                {groupOptions.map((item) => (
-                                  <div
-                                    key={item}
-                                    className="flex items-center space-x-2 rounded-md border border-gray-200 bg-white p-2 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
-                                  >
-                                    <Checkbox
-                                      id={item}
-                                      checked={field.value?.includes(item)}
-                                      onCheckedChange={(checked) => {
-                                        const values = field.value ?? [];
-                                        const newValues = checked
-                                          ? [...values, item]
-                                          : values.filter((v) => v !== item);
-                                        newValues.sort(
-                                          (a, b) =>
-                                            groupOptions.indexOf(a) -
-                                            groupOptions.indexOf(b)
-                                        );
-                                        field.onChange(newValues);
-                                      }}
-                                      className="data-[state=checked]:border-gray-500 data-[state=checked]:bg-gray-500"
-                                    />
-                                    <label
-                                      htmlFor={item}
-                                      className="cursor-pointer text-sm font-medium leading-none"
-                                    >
-                                      {item}
-                                    </label>
-                                  </div>
-                                ))}
-                              </div>
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="proxy"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>
-                              {zh ? '渠道代理（可选）' : 'Channel proxy (optional)'}
-                            </FormLabel>
-                            <FormControl>
-                              <Input
-                                {...field}
-                                type="password"
-                                autoComplete="new-password"
-                                spellCheck={false}
-                                placeholder="http://user:pass@host:8080"
-                                className="pr-10"
-                              />
-                            </FormControl>
-                            <FormDescription>
-                              {zh
-                                ? '支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H，留空直连。获取模型时会使用当前填写的代理。'
-                                : 'Supports HTTP, HTTPS, SOCKS5 and SOCKS5H. Leave blank for a direct connection. Model discovery uses the proxy entered here.'}
-                            </FormDescription>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      {/* 条件显示字段 */}
-                      {form.watch('type') === '3' && (
-                        <div className="mt-4 rounded-lg border border-yellow-200 bg-yellow-50 p-4 dark:border-yellow-800 dark:bg-yellow-950">
-                          <h4 className="mb-3 flex items-center gap-2 font-medium text-yellow-800 dark:text-yellow-200">
-                            <span>🔧</span> Azure OpenAI configuration
-                          </h4>
-                          <div className="space-y-4">
-                            <FormField
-                              control={form.control}
-                              name="base_url"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>AZURE_OPENAI_ENDPOINT</FormLabel>
-                                  <FormControl>
-                                    <Textarea
-                                      className="h-auto max-h-24 min-h-16 resize-none overflow-auto border-yellow-300 focus:border-yellow-500"
-                                      placeholder="Enter AZURE_OPENAI_ENDPOINT, e.g. https://docs-test-001.openai.azure.com"
-                                      {...field}
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                            <FormField
-                              control={form.control}
-                              name="other"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>Default API version</FormLabel>
-                                  <FormControl>
-                                    <Textarea
-                                      className="h-auto max-h-24 min-h-16 resize-none overflow-auto border-yellow-300 focus:border-yellow-500"
-                                      placeholder="Enter default API version, e.g. 2024-03-01-preview"
-                                      {...field}
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {form.watch('type') === '8' && (
-                        <div className="mt-4 rounded-lg border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
-                          <h4 className="mb-3 flex items-center gap-2 font-medium text-green-800 dark:text-green-200">
-                            <span>🌐</span> Custom channel configuration
-                          </h4>
-                          <FormField
-                            control={form.control}
-                            name="base_url"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Base URL</FormLabel>
-                                <FormControl>
-                                  <Textarea
-                                    className="h-auto max-h-24 min-h-16 resize-none overflow-auto border-green-300 focus:border-green-500"
-                                    placeholder="Enter custom channel Base URL, e.g. https://openai.justsong.cn"
-                                    {...field}
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 右侧配置区域 */}
-                <div className="space-y-6">
-                  <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
-                    <h3
-                      id="channel-routing"
-                      className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
-                    >
-                      {zh ? '路由与权重' : 'Performance settings'}
-                    </h3>
-                    <div className="space-y-4">
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        <FormField
-                          control={form.control}
-                          name="priority"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                                Priority
-                              </FormLabel>
-                              <FormControl>
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  className="border-gray-300 focus:border-gray-500 focus:ring-gray-200"
-                                  placeholder="0"
-                                  {...field}
-                                  value={field.value || ''}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    field.onChange(
-                                      value === '' ? undefined : parseInt(value)
-                                    );
-                                  }}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <FormField
-                          control={form.control}
-                          name="weight"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                                Weight
-                              </FormLabel>
-                              <FormControl>
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  className="border-gray-300 focus:border-gray-500 focus:ring-gray-200"
-                                  placeholder="0"
-                                  {...field}
-                                  value={field.value || ''}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    field.onChange(
-                                      value === '' ? undefined : parseInt(value)
-                                    );
-                                  }}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </div>
-
-                      <FormField
-                        control={form.control}
-                        name="auto_disabled"
-                        render={({ field }) => (
-                          <FormItem className="flex flex-row items-center justify-between rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
-                            <div className="space-y-0.5">
-                              <FormLabel className="text-base font-medium text-gray-700 dark:text-gray-300">
-                                Auto-disable
-                              </FormLabel>
-                              <div className="text-[0.8rem] text-muted-foreground">
-                                When enabled, the channel will be automatically
-                                disabled if it encounters errors. When disabled,
-                                the channel will never be auto-disabled.
-                              </div>
-                            </div>
-                            <FormControl>
-                              <Checkbox
-                                checked={field.value}
-                                onCheckedChange={field.onChange}
-                                className="data-[state=checked]:border-gray-500 data-[state=checked]:bg-gray-500"
-                              />
-                            </FormControl>
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="auto_enabled"
-                        render={({ field }) => (
-                          <FormItem className="flex flex-row items-center justify-between rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
-                            <div className="space-y-0.5">
-                              <FormLabel className="text-base font-medium text-gray-700 dark:text-gray-300">
-                                Auto-enable
-                              </FormLabel>
-                              <div className="text-[0.8rem] text-muted-foreground">
-                                When enabled, auto-disabled channels will be
-                                automatically restored after passing a scheduled
-                                test. When disabled, the channel must be
-                                re-enabled manually.
-                              </div>
-                            </div>
-                            <FormControl>
-                              <Checkbox
-                                checked={field.value}
-                                onCheckedChange={field.onChange}
-                                className="data-[state=checked]:border-gray-500 data-[state=checked]:bg-gray-500"
-                              />
-                            </FormControl>
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="test_model"
-                        render={({ field }) => (
-                          <FormItem className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
-                            <FormLabel className="text-base font-medium text-gray-700 dark:text-gray-300">
-                              Test model
-                            </FormLabel>
-                            <div className="mb-2 text-[0.8rem] text-muted-foreground">
-                              Model to use when auto-testing this channel. Leave
-                              blank to use the first supported model.
-                            </div>
-                            <FormControl>
-                              <Input
-                                placeholder="e.g. gpt-3.5-turbo"
-                                {...field}
-                                value={field.value ?? ''}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 特殊类型配置 */}
-                  {(form.watch('type') === '18' ||
-                    form.watch('type') === '21' ||
-                    form.watch('type') === '17' ||
-                    form.watch('type') === '34' ||
-                    form.watch('type') === '40') && (
-                    <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
-                      <h3
-                        id="channel-special"
-                        className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
-                      >
-                        {zh ? '渠道专属配置' : 'Special configuration'}
-                      </h3>
-                      <div className="space-y-4">
-                        {form.watch('type') === '18' && (
-                          <FormField
-                            control={form.control}
-                            name="other"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                                  Spark model version
-                                </FormLabel>
-                                <FormControl>
-                                  <Textarea
-                                    className="h-auto max-h-24 min-h-16 resize-none overflow-auto border-gray-300 focus:border-gray-500"
-                                    placeholder="Enter Spark model version (from the API URL), e.g. v2.1"
-                                    {...field}
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        )}
-
-                        {form.watch('type') === '21' && (
-                          <FormField
-                            control={form.control}
-                            name="other"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                                  Knowledge base ID
-                                </FormLabel>
-                                <FormControl>
-                                  <Input
-                                    className="border-gray-300 focus:border-gray-500 focus:ring-gray-200"
-                                    placeholder="Enter knowledge base ID, e.g. 123456"
-                                    {...field}
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        )}
-
-                        {form.watch('type') === '17' && (
-                          <FormField
-                            control={form.control}
-                            name="other"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel className="font-medium text-gray-700 dark:text-gray-300">
-                                  Plugin parameter
-                                </FormLabel>
-                                <FormControl>
-                                  <Input
-                                    className="border-gray-300 focus:border-gray-500 focus:ring-gray-200"
-                                    placeholder="Enter plugin parameter (the value of the X-DashScope-Plugin request header)"
-                                    {...field}
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        )}
-
-                        {form.watch('type') === '34' && (
-                          <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950">
-                            <div className="mb-2 flex items-center gap-2">
-                              <span className="text-blue-600">ℹ️</span>
-                              <span className="font-medium text-blue-800 dark:text-blue-200">
-                                Coze configuration notes
-                              </span>
-                            </div>
-                            <p className="text-sm text-blue-700 dark:text-blue-300">
-                              For Coze, the model name is the Bot ID. You can
-                              add a{' '}
-                              <code className="rounded bg-blue-100 px-1 dark:bg-blue-900">
-                                bot-
-                              </code>
-                              prefix, e.g.
-                              <code className="rounded bg-blue-100 px-1 dark:bg-blue-900">
-                                bot-123456
-                              </code>
-                            </p>
-                          </div>
-                        )}
-
-                        {form.watch('type') === '40' && (
-                          <div className="rounded-lg border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
-                            <div className="mb-2 flex items-center gap-2">
-                              <span className="text-green-600">ℹ️</span>
-                              <span className="font-medium text-green-800 dark:text-green-200">
-                                Doubao configuration notes
-                              </span>
-                            </div>
-                            <p className="text-sm text-green-700 dark:text-green-300">
-                              For Doubao, you must manually go to the{' '}
-                              <a
-                                target="_blank"
-                                href="https://console.volcengine.com/ark/region:ark+cn-beijing/endpoint"
-                                className="text-green-600 underline hover:text-green-800"
-                              >
-                                Model inference page
-                              </a>{' '}
-                              to create an inference endpoint. Use the endpoint
-                              name as the model name, e.g.
-                              <code className="rounded bg-green-100 px-1 dark:bg-green-900">
-                                ep-20240608051426-tkxvl
-                              </code>
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+            <div className="sticky top-0 z-20 mb-5 bg-background pt-4">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
+                  {creating
+                    ? t.channelPage.addNew
+                    : zh
+                    ? '编辑渠道'
+                    : 'Edit channel'}
+                  {!creating && (
+                    <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium tabular-nums text-muted-foreground">
+                      #{channelId}
+                    </span>
                   )}
+                </h1>
+                <div
+                  id="channel-save"
+                  className="flex items-center gap-1 sm:gap-2"
+                >
+                  <Button
+                    asChild
+                    variant="ghost"
+                    className="px-2 text-muted-foreground sm:px-4"
+                  >
+                    <Link href="/dashboard/channel">
+                      {zh ? '返回列表' : 'Back'}
+                    </Link>
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting || isLoading}
+                    className="gap-1.5 px-3 sm:px-4"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Check className="size-4" />
+                    )}
+                    {isSubmitting
+                      ? batch && batchProgress.total
+                        ? batchProgress.current + ' / ' + batchProgress.total
+                        : zh
+                        ? '保存中…'
+                        : 'Saving…'
+                      : batch
+                      ? zh
+                        ? '批量创建'
+                        : 'Start batch create'
+                      : creating
+                      ? zh
+                        ? '创建渠道'
+                        : 'Create channel'
+                      : zh
+                      ? '保存修改'
+                      : 'Save changes'}
+                  </Button>
                 </div>
               </div>
-
-              {/* 模型和映射配置区域 */}
-              {form.watch('type') !== '43' && (
-                <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
-                  <h3
-                    id="channel-models"
-                    className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+              <TabsList
+                aria-label={zh ? '渠道配置' : 'Channel configuration'}
+                className="flex h-auto w-full justify-between gap-1 rounded-none border-b bg-transparent p-0 sm:justify-start sm:gap-6"
+              >
+                {tabs.map(({ value, label, icon: Icon }) => (
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    className="-mb-px gap-1.5 rounded-none border-b-2 border-transparent px-0 py-3 text-xs data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:shadow-none sm:text-sm"
                   >
-                    {zh ? '模型与映射' : 'Model configuration'}
-                  </h3>
-                  <div className="space-y-6">
-                    {/* 自定义模型名称 - 移到顶部 */}
-                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-700 dark:bg-blue-900/50">
-                      <FormField
-                        control={form.control}
-                        name="customModelName"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="flex items-center gap-2 font-medium text-blue-800 dark:text-blue-200">
-                              <span>✨</span> Custom model names
-                            </FormLabel>
-                            <FormControl>
-                              <div className="space-y-2">
-                                <Input
-                                  className="border-blue-300 bg-white focus:border-blue-500 focus:ring-blue-200 dark:border-blue-600 dark:bg-gray-800"
-                                  placeholder="Enter custom model names, comma-separated, e.g. gpt-4o,claude-3.5-sonnet"
-                                  {...field}
-                                />
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="border-blue-300 text-blue-700 hover:bg-blue-100 dark:border-blue-600 dark:text-blue-300 dark:hover:bg-blue-800"
-                                  onClick={() => {
-                                    if (field.value && field.value.trim()) {
-                                      const customModels = field.value
-                                        .split(',')
-                                        .map((model) => model.trim())
-                                        .filter((model) => model.length > 0);
-
-                                      const currentModels =
-                                        form.getValues('models') || [];
-                                      const newModels = [...currentModels];
-
-                                      customModels.forEach((customModel) => {
-                                        if (!newModels.includes(customModel)) {
-                                          newModels.push(customModel);
-                                        }
-                                      });
-
-                                      form.setValue('models', newModels);
-                                    }
-                                  }}
-                                >
-                                  🔄 Add to model list below
-                                </Button>
-                              </div>
-                            </FormControl>
-                            <div className="text-sm text-blue-700 dark:text-blue-300">
-                              💡 Click &quot;Add to model list below&quot; to
-                              add custom models directly to the selection list.
-                            </div>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-
-                    <FormField
-                      control={form.control}
-                      name="models"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="flex items-center justify-between font-medium text-gray-700 dark:text-gray-300">
-                            <span>Supported models</span>
-                            <span className="text-sm font-normal text-gray-500">
-                              {field.value?.length || 0} models selected
-                            </span>
-                          </FormLabel>
-                          <FormControl>
-                            <div className="space-y-4">
-                              {/* 模型搜索区域 */}
-                              <div className="relative rounded-lg border border-purple-200 bg-purple-50 p-4 dark:border-purple-700 dark:bg-purple-900/50">
-                                <div className="mb-3 flex items-center gap-2">
-                                  <span className="font-medium text-purple-800 dark:text-purple-200">
-                                    🔍 Search models
-                                  </span>
-                                  <span className="text-sm text-purple-600 dark:text-purple-400">
-                                    Quickly find and add models
-                                  </span>
-                                </div>
-                                <div className="relative">
-                                  <Input
-                                    placeholder="Search model names, e.g. gpt-4, claude, gemini..."
-                                    value={searchQuery}
-                                    onChange={(e) => {
-                                      const query = e.target.value;
-                                      setSearchQuery(query);
-                                      // 防抖搜索
-                                      if (searchTimeoutRef.current) {
-                                        clearTimeout(searchTimeoutRef.current);
-                                      }
-                                      searchTimeoutRef.current = setTimeout(
-                                        () => {
-                                          searchModels(query);
-                                        },
-                                        300
-                                      );
-                                    }}
-                                    className="border-purple-300 bg-white pr-20 focus:border-purple-500 focus:ring-purple-200 dark:border-purple-600 dark:bg-gray-800"
-                                  />
-                                  <div className="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
-                                    {isSearching && (
-                                      <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-purple-600"></div>
-                                    )}
-                                    {searchQuery && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSearchQuery('');
-                                          setSearchResults([]);
-                                          setShowSearchResults(false);
-                                        }}
-                                        className="rounded p-1 hover:bg-purple-100 dark:hover:bg-purple-800"
-                                        title="Clear search"
-                                      >
-                                        <span className="text-xs text-purple-600">
-                                          ✕
-                                        </span>
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* 搜索结果显示 */}
-                                {showSearchResults && (
-                                  <div className="mt-3 rounded-lg border border-purple-200 bg-white p-3 dark:border-purple-600 dark:bg-gray-800">
-                                    <div className="mb-2 flex items-center justify-between">
-                                      <span className="text-sm font-medium text-purple-700 dark:text-purple-300">
-                                        Search results ({searchResults.length})
-                                      </span>
-                                      {searchResults.length > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const currentModels =
-                                              field.value || [];
-                                            const allSearchResultIds =
-                                              searchResults.map(
-                                                (model) => model.id
-                                              );
-                                            const newModels = [
-                                              ...currentModels
-                                            ];
-
-                                            allSearchResultIds.forEach(
-                                              (modelId) => {
-                                                if (
-                                                  !newModels.includes(modelId)
-                                                ) {
-                                                  newModels.push(modelId);
-                                                }
-                                              }
-                                            );
-
-                                            field.onChange(newModels);
-                                            setShowSearchResults(false);
-                                            setSearchQuery('');
-                                          }}
-                                          className="text-xs text-purple-600 hover:text-purple-800 hover:underline dark:text-purple-400 dark:hover:text-purple-200"
-                                        >
-                                          Add all
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    {searchResults.length === 0 ? (
-                                      <div className="text-center text-sm text-gray-500 dark:text-gray-400">
-                                        {isSearching
-                                          ? 'Searching...'
-                                          : 'No matching models found.'}
-                                      </div>
-                                    ) : (
-                                      <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto md:grid-cols-2">
-                                        {searchResults.map((model) => {
-                                          const isAlreadySelected =
-                                            field.value?.includes(model.id);
-                                          return (
-                                            <div
-                                              key={model.id}
-                                              className={`flex items-center justify-between rounded-md border p-2 transition-colors ${
-                                                isAlreadySelected
-                                                  ? 'border-green-300 bg-green-50 dark:border-green-600 dark:bg-green-900/50'
-                                                  : 'border-gray-200 bg-gray-50 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:hover:bg-gray-600'
-                                              }`}
-                                            >
-                                              <div className="flex items-center gap-2">
-                                                <span
-                                                  className="cursor-pointer text-sm font-medium hover:underline"
-                                                  onClick={() =>
-                                                    copyToClipboard(model.id)
-                                                  }
-                                                  title={`Click to copy: ${model.id}`}
-                                                >
-                                                  {model.id}
-                                                </span>
-                                                {isAlreadySelected && (
-                                                  <span className="text-xs text-green-600 dark:text-green-400">
-                                                    ✓ Selected
-                                                  </span>
-                                                )}
-                                              </div>
-                                              {!isAlreadySelected && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    const newModels =
-                                                      addModelFromSearch(
-                                                        model.id,
-                                                        field.value || []
-                                                      );
-                                                    field.onChange(newModels);
-                                                  }}
-                                                  className="rounded bg-purple-500 px-2 py-1 text-xs text-white hover:bg-purple-600"
-                                                  title="Add this model"
-                                                >
-                                                  Add
-                                                </button>
-                                              )}
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* 操作按钮区域 */}
-                              <div className="flex flex-wrap gap-2 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-600 dark:bg-gray-800">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-600 dark:text-emerald-300 dark:hover:bg-emerald-900"
-                                  onClick={() => {
-                                    const currentType = form.watch('type');
-                                    const allRelatedModelIds =
-                                      relatedModels[currentType];
-                                    const relatedModelIds = modelOptions
-                                      .filter(
-                                        (m) =>
-                                          allRelatedModelIds?.includes(m.id)
-                                      )
-                                      .map((m) => m.id);
-                                    field.onChange(relatedModelIds);
-                                  }}
-                                >
-                                  🎯 Fill with related models
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="border-purple-300 text-purple-700 hover:bg-purple-50 dark:border-purple-600 dark:text-purple-300 dark:hover:bg-purple-900"
-                                  onClick={fetchUpstreamModels}
-                                  disabled={isFetchingModels}
-                                >
-                                  {isFetchingModels ? (
-                                    <>
-                                      <span className="mr-1 h-3 w-3 animate-spin rounded-full border-2 border-purple-500 border-t-transparent"></span>
-                                      Fetching...
-                                    </>
-                                  ) : (
-                                    '🔄 Fetch model list'
-                                  )}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-600 dark:text-blue-300 dark:hover:bg-blue-900"
-                                  onClick={() => {
-                                    const allModelIds = modelOptions.map(
-                                      (m) => m.id
-                                    );
-                                    field.onChange(allModelIds);
-                                  }}
-                                >
-                                  ✅ Select all
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-600 dark:text-orange-300 dark:hover:bg-orange-900"
-                                  onClick={() => field.onChange([])}
-                                >
-                                  🗑️ Clear all models
-                                </Button>
-                              </div>
-
-                              {/* 已选择的模型标签展示 */}
-                              {field.value && field.value.length > 0 && (
-                                <div className="rounded-lg border border-green-200 bg-green-50 p-4 dark:border-green-700 dark:bg-green-900/50">
-                                  <div className="mb-3 flex items-center gap-2">
-                                    <span className="font-medium text-green-800 dark:text-green-200">
-                                      ✅ Selected models
-                                    </span>
-                                    <span className="text-sm text-green-600 dark:text-green-400">
-                                      ({field.value.length} models)
-                                    </span>
-                                  </div>
-                                  <div className="flex flex-wrap gap-2">
-                                    {field.value.map((modelId: string) => (
-                                      <div
-                                        key={modelId}
-                                        className="flex items-center gap-1 rounded-md bg-green-100 px-3 py-1 text-sm font-medium text-green-800 transition-all hover:bg-green-200 dark:bg-green-800 dark:text-green-100 dark:hover:bg-green-700"
-                                      >
-                                        <span
-                                          className="cursor-pointer hover:underline"
-                                          onClick={() =>
-                                            copyToClipboard(modelId)
-                                          }
-                                          title={`Click to copy: ${modelId}`}
-                                        >
-                                          {modelId}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            const newValues =
-                                              field.value.filter(
-                                                (v: string) => v !== modelId
-                                              );
-                                            field.onChange(newValues);
-                                          }}
-                                          className="ml-1 rounded-full p-0.5 hover:bg-green-300 dark:hover:bg-green-600"
-                                          title="Remove this model"
-                                        >
-                                          <span className="text-xs">✕</span>
-                                        </button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {/* 可选择的模型列表 */}
-                              <div className="space-y-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-sm font-medium text-gray-600 dark:text-gray-400">
-                                    Available models
-                                  </span>
-                                  <span className="text-xs text-gray-500">
-                                    Click to select/deselect | Right-click or
-                                    double-click to copy name
-                                  </span>
-                                </div>
-                                <div className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800 md:grid-cols-3 lg:grid-cols-4">
-                                  {modelOptions.map((item) => {
-                                    const isSelected = field.value?.includes(
-                                      item.id
-                                    );
-                                    return (
-                                      <div
-                                        key={item.id}
-                                        className={`cursor-pointer rounded-lg border-2 p-3 text-center transition-all duration-200 hover:shadow-md ${
-                                          isSelected
-                                            ? 'border-blue-500 bg-blue-50 shadow-sm dark:border-blue-400 dark:bg-blue-900/50'
-                                            : 'border-gray-200 bg-white hover:border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:hover:border-gray-500'
-                                        }`}
-                                        onClick={() => {
-                                          const values = field.value ?? [];
-                                          const newValues = isSelected
-                                            ? values.filter(
-                                                (v: string) => v !== item.id
-                                              )
-                                            : [...values, item.id];
-                                          field.onChange(newValues);
-                                        }}
-                                        onDoubleClick={(e) => {
-                                          e.stopPropagation();
-                                          copyToClipboard(item.id);
-                                        }}
-                                        onContextMenu={(e) => {
-                                          e.preventDefault();
-                                          copyToClipboard(item.id);
-                                        }}
-                                        title={`Click to ${
-                                          isSelected ? 'deselect' : 'select'
-                                        } | Right-click or double-click to copy: ${
-                                          item.id
-                                        }`}
-                                      >
-                                        <div className="flex items-center justify-center gap-2">
-                                          <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                              isSelected
-                                                ? 'border-blue-500 bg-blue-500'
-                                                : 'border-gray-300 dark:border-gray-500'
-                                            }`}
-                                          >
-                                            {isSelected && (
-                                              <span className="text-xs text-white">
-                                                ✓
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                        <div
-                                          className={`mt-2 text-xs font-medium ${
-                                            isSelected
-                                              ? 'text-blue-700 dark:text-blue-200'
-                                              : 'text-gray-700 dark:text-gray-300'
-                                          }`}
-                                        >
-                                          {item.id}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    <FormField
-                      control={form.control}
-                      name="model_mapping"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormControl>
-                            <JSONEditor
-                              label="Model mapping"
-                              value={field.value || ''}
-                              onChange={field.onChange}
-                              placeholder={`Optional. Rewrites model names in request bodies. Format: JSON string.\nExample:\n${JSON.stringify(
-                                MODEL_MAPPING_EXAMPLE,
-                                null,
-                                2
-                              )}`}
-                              template={MODEL_MAPPING_EXAMPLE}
-                              templateLabel="Fill template"
-                              keyPlaceholder="Requested model name"
-                              valuePlaceholder="Actual model name to use"
-                              extraText={
-                                form.watch('type') === '51'
-                                  ? 'Claude aliases are converted to Vercel model IDs automatically. Add a mapping to override the default target.'
-                                  : 'Keys are the requested model name, values are the replacement.'
-                              }
-                              channelModels={form.watch('models') || []}
-                              onAddModels={(models) => {
-                                const currentModels =
-                                  form.getValues('models') || [];
-                                const merged = Array.from(
-                                  new Set([...currentModels, ...models])
-                                );
-                                form.setValue('models', merged);
-                              }}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    <FormField
-                      control={form.control}
-                      name="header_override"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormControl>
-                            <JSONEditor
-                              label="Custom request headers"
-                              value={field.value || ''}
-                              onChange={field.onChange}
-                              placeholder={`Optional. Add or override HTTP headers for forwarded requests. Format: JSON string.\nExample:\n${JSON.stringify(
-                                {
-                                  'X-Custom-Header': 'custom-value',
-                                  Authorization: 'Bearer {api_key}'
-                                },
-                                null,
-                                2
-                              )}\n\nSupported variable: {api_key} is replaced with the actual API key.`}
-                              template={{
-                                'X-Custom-Header': 'custom-value',
-                                Authorization: 'Bearer {api_key}'
-                              }}
-                              templateLabel="Fill template"
-                              keyPlaceholder="Header name"
-                              valuePlaceholder="Header value"
-                              extraText="Channel-level headers take the highest priority and will override any headers from the client."
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {form.watch('type') === '33' && (
-                <>
-                  {/* 密钥格式选择 */}
+                    <Icon className="hidden size-4 sm:block" />
+                    {label}
+                    {value === 'models' && (
+                      <span className="hidden rounded-md bg-muted px-1.5 text-xs tabular-nums sm:inline">
+                        {models.length}
+                      </span>
+                    )}
+                    {errorTabs.has(value) && (
+                      <span className="size-1.5 rounded-full bg-destructive" />
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+            <TabsContent
+              forceMount
+              value="basic"
+              className="space-y-5 data-[state=inactive]:hidden"
+            >
+              <div className={columnLayout}>
+                <section className={sectionClass}>
+                  <h2 id="channel-basic" className={headingClass}>
+                    <Settings2 />
+                    {zh ? '渠道信息' : 'Channel details'}
+                  </h2>
                   <FormField
                     control={form.control}
-                    name="aws_key_type"
+                    name="type"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Key format</FormLabel>
+                        <FormLabel>
+                          {zh ? '渠道类型' : 'Channel type'}
+                        </FormLabel>
                         <Select
-                          onValueChange={field.onChange}
-                          value={field.value || ''}
+                          onValueChange={(value) => {
+                            field.onChange(value);
+                            handleTypeInputChange(value);
+                          }}
+                          value={field.value || undefined}
                         >
                           <FormControl>
                             <SelectTrigger>
-                              <SelectValue placeholder="Auto-detect format" />
+                              <SelectValue
+                                placeholder={
+                                  zh ? '请选择渠道类型' : 'Select channel type'
+                                }
+                              />
                             </SelectTrigger>
                           </FormControl>
-                          <SelectContent>
-                            <SelectItem value="ak_sk">
-                              AK|SK|Region (SigV4)
-                            </SelectItem>
-                            <SelectItem value="api_key">
-                              Bedrock API Key (Bearer)
-                            </SelectItem>
+                          <SelectContent className="max-h-80">
+                            {modelTypes.map((item) => (
+                              <SelectItem
+                                key={item.key}
+                                value={`${item.value}`}
+                              >
+                                {item.text}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          {!field.value
-                            ? 'When not selected, the backend auto-detects the format: 2 parts = Bedrock API Key, 3 parts = AK|SK|Region.'
-                            : field.value === 'ak_sk'
-                            ? 'Format: AccessKey|SecretKey|Region, one per line.'
-                            : 'Format: BedrockAPIKey|Region, one per line (BedrockAPIKey is Base64-encoded).'}
-                        </div>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
                   <FormField
                     control={form.control}
-                    name="key"
+                    name="name"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>API key (Key)</FormLabel>
+                        <FormLabel>
+                          {zh ? '渠道名称' : 'Channel name'}
+                        </FormLabel>
                         <FormControl>
-                          <Textarea
+                          <Input
                             placeholder={
-                              form.watch('aws_key_type') === 'api_key'
-                                ? 'One per line, format: BedrockAPIKey|Region'
-                                : 'One per line, format: AK|SK|Region'
+                              zh ? '输入渠道名称' : 'Enter a channel name'
                             }
                             {...field}
                           />
@@ -2758,374 +1782,203 @@ export default function ChannelForm() {
                       </FormItem>
                     )}
                   />
-                </>
-              )}
-
-              {form.watch('type') === '48' && (
-                <>
-                  {/* 密钥格式选择 */}
                   <FormField
                     control={form.control}
-                    name="vertex_key_type"
+                    name="groups"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Key format</FormLabel>
-                        <Select
-                          onValueChange={field.onChange}
-                          value={field.value || 'json'}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select key format" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="json">JSON</SelectItem>
-                            <SelectItem value="api_key">API Key</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          {(field.value || 'json') === 'json'
-                            ? 'JSON mode supports manual entry or service account JSON upload.'
-                            : 'API Key mode uses a Vertex AI API key directly.'}
-                        </div>
+                        <FormLabel>
+                          {zh ? '渠道分组' : 'Channel group'}
+                        </FormLabel>
+                        <FormControl>
+                          <div className="flex flex-wrap gap-2" tabIndex={-1}>
+                            {groupOptions.map((item) => (
+                              <div
+                                key={item}
+                                className="flex max-w-full items-center gap-2 break-all rounded-md border px-2.5 py-2 transition-colors hover:bg-muted has-[[data-state=checked]]:border-primary/30 has-[[data-state=checked]]:bg-primary/5"
+                              >
+                                <Checkbox
+                                  id={item}
+                                  checked={field.value?.includes(item)}
+                                  onCheckedChange={(checked) => {
+                                    const values = field.value ?? [];
+                                    const newValues = checked
+                                      ? [...values, item]
+                                      : values.filter((v) => v !== item);
+                                    newValues.sort(
+                                      (a, b) =>
+                                        groupOptions.indexOf(a) -
+                                        groupOptions.indexOf(b)
+                                    );
+                                    field.onChange(newValues);
+                                  }}
+                                />
+                                <label
+                                  htmlFor={item}
+                                  className="cursor-pointer text-sm font-medium leading-none"
+                                >
+                                  {item}
+                                </label>
+                              </div>
+                            ))}
+                          </div>
+                        </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-
-                  {/* JSON 模式配置 */}
-                  {(form.watch('vertex_key_type') || 'json') === 'json' && (
-                    <>
-                      {/* 密钥输入方式切换 */}
-                      <div className="space-y-3 rounded-lg border p-4">
-                        <div className="flex items-center gap-4">
-                          <span className="text-sm font-medium">
-                            Key input method
-                          </span>
-                          <div className="flex gap-2">
-                            <Button
-                              type="button"
-                              variant={
-                                vertexInputMode === 'upload'
-                                  ? 'default'
-                                  : 'outline'
-                              }
-                              size="sm"
-                              onClick={() => setVertexInputMode('upload')}
-                            >
-                              File upload
-                            </Button>
-                            <Button
-                              type="button"
-                              variant={
-                                vertexInputMode === 'manual'
-                                  ? 'default'
-                                  : 'outline'
-                              }
-                              size="sm"
-                              onClick={() => setVertexInputMode('manual')}
-                            >
-                              Manual entry
-                            </Button>
-                          </div>
-                        </div>
-
-                        {/* 文件上传 */}
-                        {vertexInputMode === 'upload' && (
-                          <div className="space-y-3">
-                            <FormLabel>Key file (.json) *</FormLabel>
-                            <FileUploader
-                              value={vertexAiFiles}
-                              onValueChange={setVertexAiFiles}
-                              onUpload={handleVertexAiFileUpload}
-                              accept={{
-                                'application/json': ['.json'],
-                                'text/json': ['.json'],
-                                'text/plain': ['.json']
-                              }}
-                              maxSize={50 * 1024 * 1024}
-                              maxFiles={100}
-                              multiple={true}
-                              className="w-full"
-                            />
-                            <div className="text-xs text-muted-foreground">
-                              Click to upload or drag files here. JSON files
-                              only.
-                            </div>
-                            {/* 文件预览 */}
-                            <FilePreviewList
-                              files={parsedFilesPreview}
-                              onClear={() => {
-                                setParsedFilesPreview([]);
-                                setVertexAiFiles([]);
-                              }}
-                              onRemove={handleRemoveFile}
-                            />
-                          </div>
-                        )}
-
-                        {/* 手动输入 */}
-                        {vertexInputMode === 'manual' && (
-                          <FormField
-                            control={form.control}
-                            name="vertex_ai_adc"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>
-                                  Service account JSON credential
-                                </FormLabel>
-                                <FormControl>
-                                  <Textarea
-                                    className="h-auto max-h-48 min-h-32 resize-none overflow-auto font-mono text-sm"
-                                    placeholder='{"type": "service_account", "project_id": "...", ...}'
-                                    {...field}
-                                    onChange={(e) => {
-                                      field.onChange(e);
-                                      handleVertexAiAdcChange(e.target.value);
-                                    }}
-                                  />
-                                </FormControl>
-                                <div className="text-[0.8rem] text-muted-foreground">
-                                  Paste JSON to auto-extract project_id.
-                                </div>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        )}
-                      </div>
-
-                      {/* Vertex AI JSON 模式的批量创建/聚合选项 - 仅在创建模式下显示 */}
-                      {channelId === 'create' && (
-                        <div className="flex flex-row items-center justify-between rounded-lg border p-4">
-                          <div className="space-y-0.5">
-                            <div className="text-sm font-medium">
-                              Multi-key handling
-                            </div>
-                            <div className="text-[0.8rem] text-muted-foreground">
-                              How to handle multiple JSON credentials uploaded
-                              or entered.
-                            </div>
-                          </div>
-                          <div className="flex items-center space-x-4">
-                            <FormField
-                              control={form.control}
-                              name="batch_create"
-                              render={({ field }) => (
-                                <FormItem className="flex items-center space-x-2">
-                                  <Checkbox
-                                    id="vertex_json_batch_create"
-                                    checked={field.value}
-                                    onCheckedChange={field.onChange}
-                                  />
-                                  <label
-                                    htmlFor="vertex_json_batch_create"
-                                    className="cursor-pointer text-sm font-medium leading-none"
-                                  >
-                                    Batch create
-                                  </label>
-                                </FormItem>
-                              )}
-                            />
-                            {form.watch('batch_create') && (
-                              <FormField
-                                control={form.control}
-                                name="aggregate_mode"
-                                render={({ field }) => (
-                                  <FormItem className="flex items-center space-x-2">
-                                    <Checkbox
-                                      id="vertex_json_aggregate_mode"
-                                      checked={field.value}
-                                      onCheckedChange={field.onChange}
-                                    />
-                                    <label
-                                      htmlFor="vertex_json_aggregate_mode"
-                                      className="cursor-pointer text-sm font-medium leading-none"
-                                    >
-                                      Key aggregate mode
-                                    </label>
-                                  </FormItem>
-                                )}
-                              />
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 提示信息 */}
-                      {channelId === 'create' && (
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          {!form.watch('batch_create')
-                            ? '💡 Default: all JSON credentials are aggregated into one channel; keys are rotated automatically.'
-                            : form.watch('aggregate_mode')
-                            ? '✅ Aggregate mode: all JSON credentials are aggregated into one channel; keys are rotated automatically.'
-                            : '📦 Batch create: each JSON credential will create a separate channel.'}
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {/* API Key 模式配置 */}
-                  {form.watch('vertex_key_type') === 'api_key' && (
-                    <div className="space-y-4">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-4">
+                    {' '}
+                    {(['provider_group', 'source'] as const).map((name) => (
                       <FormField
+                        key={name}
                         control={form.control}
-                        name="key"
+                        name={name}
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>API Key *</FormLabel>
+                            <FormLabel>
+                              {name === 'provider_group'
+                                ? zh
+                                  ? '供应商大类'
+                                  : 'Provider group'
+                                : zh
+                                ? '子来源'
+                                : 'Source'}
+                            </FormLabel>
                             <FormControl>
-                              <Textarea
-                                placeholder="Enter Vertex AI API Keys (one per line)"
-                                rows={3}
+                              <Input
                                 {...field}
+                                placeholder={
+                                  name === 'provider_group'
+                                    ? 'openai'
+                                    : zh
+                                    ? '例如 备用线路'
+                                    : 'Backup'
+                                }
                               />
                             </FormControl>
-                            <div className="text-[0.8rem] text-muted-foreground">
-                              Authenticate with Vertex AI API Keys. Multiple
-                              keys are supported (one per line).
-                            </div>
+                            <FormDescription>
+                              {name === 'provider_group'
+                                ? zh
+                                  ? '用户可在 API 密钥上选择整个大类。'
+                                  : 'Users can select a whole group for their API key.'
+                                : zh
+                                ? '用户可单独选择，消费日志中可见。'
+                                : 'A selectable source shown in usage logs.'}
+                            </FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}
                       />
-
-                      {/* Vertex AI API Key 模式的批量创建/聚合选项 - 仅在创建模式下显示 */}
-                      {channelId === 'create' && (
-                        <div className="flex flex-row items-center justify-between rounded-lg border p-4">
-                          <div className="space-y-0.5">
-                            <div className="text-sm font-medium">
-                              Multi-key handling
-                            </div>
-                            <div className="text-[0.8rem] text-muted-foreground">
-                              How to handle multiple API keys entered.
-                            </div>
-                          </div>
-                          <div className="flex items-center space-x-4">
-                            <FormField
-                              control={form.control}
-                              name="batch_create"
-                              render={({ field }) => (
-                                <FormItem className="flex items-center space-x-2">
-                                  <Checkbox
-                                    id="vertex_batch_create"
-                                    checked={field.value}
-                                    onCheckedChange={field.onChange}
-                                  />
-                                  <label
-                                    htmlFor="vertex_batch_create"
-                                    className="cursor-pointer text-sm font-medium leading-none"
-                                  >
-                                    Batch create
-                                  </label>
-                                </FormItem>
-                              )}
-                            />
-                            {form.watch('batch_create') && (
-                              <FormField
-                                control={form.control}
-                                name="aggregate_mode"
-                                render={({ field }) => (
-                                  <FormItem className="flex items-center space-x-2">
-                                    <Checkbox
-                                      id="vertex_aggregate_mode"
-                                      checked={field.value}
-                                      onCheckedChange={field.onChange}
-                                    />
-                                    <label
-                                      htmlFor="vertex_aggregate_mode"
-                                      className="cursor-pointer text-sm font-medium leading-none"
-                                    >
-                                      Key aggregate mode
-                                    </label>
-                                  </FormItem>
-                                )}
+                    ))}
+                  </div>{' '}
+                  <FormField
+                    control={form.control}
+                    name="provider"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {zh
+                            ? '状态兼容组（内部 Provider）'
+                            : 'State compatibility group'}
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder={
+                              zh
+                                ? '例如 openai 或 azure'
+                                : 'e.g. openai or azure'
+                            }
+                            {...field}
+                          />
+                        </FormControl>
+                        <p className="text-sm text-muted-foreground">
+                          {zh
+                            ? '仅填写已验证兼容的资源标识。留空时，无状态请求可跨大类重试，带状态的 Responses 历史固定在原渠道。'
+                            : 'Use only verified compatible resources. When blank, stateless retries can cross groups. Stateful Responses history stays on its original channel.'}
+                        </p>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </section>
+                <section className={sectionClass}>
+                  <h2 className={headingClass}>
+                    <Cable />
+                    {zh ? '上游连接' : 'Upstream connection'}
+                  </h2>
+                  {form.watch('type') !== '3' &&
+                    form.watch('type') !== '8' &&
+                    form.watch('type') !== '22' &&
+                    form.watch('type') !== '33' && (
+                      <FormField
+                        control={form.control}
+                        name="base_url"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {zh
+                                ? '上游地址（Base URL）'
+                                : 'Upstream base URL'}
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                spellCheck={false}
+                                placeholder={
+                                  form.watch('type') === '15'
+                                    ? 'Default: https://qianfan.baidubce.com (also accepts /v2 or /anthropic).'
+                                    : form.watch('type') === '50'
+                                    ? 'Default: https://api.typesafe.ai (also accepts /v1 or /v1/systemone).'
+                                    : form.watch('type') === '51'
+                                    ? 'Default: https://ai-gateway.vercel.sh'
+                                    : 'https://api.example.com'
+                                }
+                                {...field}
                               />
-                            )}
-                          </div>
-                        </div>
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+                  {form.watch('type') === '22' && (
+                    <FormField
+                      control={form.control}
+                      name="base_url"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>
+                            {zh ? '私有部署地址' : 'Private deployment address'}
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              spellCheck={false}
+                              placeholder="Enter private deployment address, e.g. https://fastgpt.run/api/openapi"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
                       )}
-
-                      {/* 提示信息 */}
-                      <div className="text-[0.8rem] text-muted-foreground">
-                        {!form.watch('batch_create')
-                          ? '💡 Default: all keys are aggregated into one channel; keys are rotated automatically.'
-                          : form.watch('aggregate_mode')
-                          ? '✅ Aggregate mode: all keys are aggregated into one channel; keys are rotated automatically.'
-                          : '📦 Batch create: each key will create a separate channel.'}
-                      </div>
-                    </div>
+                    />
                   )}
-
-                  {/* 部署地区配置 */}
-                  <div className="space-y-4 rounded-lg border p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">
-                        Deployment region
-                      </span>
-                      <div className="flex gap-2">
-                        <Button
-                          type="button"
-                          variant={
-                            vertexRegionMode === 'visual'
-                              ? 'default'
-                              : 'outline'
-                          }
-                          size="sm"
-                          onClick={() => setVertexRegionMode('visual')}
-                        >
-                          Visual
-                        </Button>
-                        <Button
-                          type="button"
-                          variant={
-                            vertexRegionMode === 'manual'
-                              ? 'default'
-                              : 'outline'
-                          }
-                          size="sm"
-                          onClick={() => setVertexRegionMode('manual')}
-                        >
-                          Manual edit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            // 填入模板
-                            form.setValue(
-                              'vertex_model_region',
-                              JSON.stringify(
-                                {
-                                  'gemini-2.5-pro': 'us-central1',
-                                  'gemini-2.5-flash': 'us-east5'
-                                },
-                                null,
-                                2
-                              )
-                            );
-                          }}
-                        >
-                          Fill template
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* 可视化模式 */}
-                    {vertexRegionMode === 'visual' && (
+                  {form.watch('type') === '3' && (
+                    <div className="rounded-lg border p-4">
+                      <h4 className="mb-3 flex items-center gap-2 font-medium text-yellow-800 dark:text-yellow-200">
+                        {zh
+                          ? 'Azure OpenAI 配置'
+                          : 'Azure OpenAI configuration'}
+                      </h4>
                       <div className="space-y-4">
-                        {/* 默认区域 */}
                         <FormField
                           control={form.control}
-                          name="region"
+                          name="base_url"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Default region</FormLabel>
+                              <FormLabel>AZURE_OPENAI_ENDPOINT</FormLabel>
                               <FormControl>
                                 <Input
-                                  placeholder="Default region, e.g. us-central1"
+                                  placeholder="Enter AZURE_OPENAI_ENDPOINT, e.g. https://docs-test-001.openai.azure.com"
                                   {...field}
                                 />
                               </FormControl>
@@ -3133,85 +1986,42 @@ export default function ChannelForm() {
                             </FormItem>
                           )}
                         />
-
-                        {/* 模型专用区域 */}
-                        <div className="space-y-3">
-                          <FormLabel>Model-specific regions</FormLabel>
-                          {vertexModelRegions.map((item, index) => (
-                            <div
-                              key={index}
-                              className="flex items-center gap-2"
-                            >
-                              <Input
-                                placeholder="Model name"
-                                value={item.model}
-                                onChange={(e) => {
-                                  const newRegions = [...vertexModelRegions];
-                                  newRegions[index].model = e.target.value;
-                                  setVertexModelRegions(newRegions);
-                                  updateVertexModelRegionField(newRegions);
-                                }}
-                                className="flex-1"
-                              />
-                              <Input
-                                placeholder="Region"
-                                value={item.region}
-                                onChange={(e) => {
-                                  const newRegions = [...vertexModelRegions];
-                                  newRegions[index].region = e.target.value;
-                                  setVertexModelRegions(newRegions);
-                                  updateVertexModelRegionField(newRegions);
-                                }}
-                                className="flex-1"
-                              />
-                              <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                onClick={() => {
-                                  const newRegions = vertexModelRegions.filter(
-                                    (_, i) => i !== index
-                                  );
-                                  setVertexModelRegions(newRegions);
-                                  updateVertexModelRegionField(newRegions);
-                                }}
-                              >
-                                Delete
-                              </Button>
-                            </div>
-                          ))}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setVertexModelRegions([
-                                ...vertexModelRegions,
-                                { model: '', region: '' }
-                              ]);
-                            }}
-                          >
-                            + Add model region
-                          </Button>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          Set default and model-specific regions.
-                        </div>
+                        <FormField
+                          control={form.control}
+                          name="other"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {zh ? '默认 API 版本' : 'Default API version'}
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  placeholder="Enter default API version, e.g. 2024-03-01-preview"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
                       </div>
-                    )}
+                    </div>
+                  )}
 
-                    {/* 手动编辑模式 */}
-                    {vertexRegionMode === 'manual' && (
+                  {form.watch('type') === '8' && (
+                    <div className="rounded-lg border p-4">
+                      <h4 className="mb-3 flex items-center gap-2 font-medium text-green-800 dark:text-green-200">
+                        {zh ? '自定义渠道' : 'Custom channel configuration'}
+                      </h4>
                       <FormField
                         control={form.control}
-                        name="vertex_model_region"
+                        name="base_url"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Model region map (JSON)</FormLabel>
+                            <FormLabel>Base URL</FormLabel>
                             <FormControl>
-                              <Textarea
-                                className="h-auto min-h-24 resize-none font-mono text-sm"
-                                placeholder='{"gemini-2.5-pro": "us-central1", "gemini-2.5-flash": "us-east5"}'
+                              <Input
+                                placeholder="Enter custom channel Base URL, e.g. https://openai.justsong.cn"
                                 {...field}
                               />
                             </FormControl>
@@ -3219,96 +2029,666 @@ export default function ChannelForm() {
                           </FormItem>
                         )}
                       />
-                    )}
-                  </div>
-
-                  {/* Google Storage (可选) */}
+                    </div>
+                  )}
                   <FormField
                     control={form.control}
-                    name="google_storage"
+                    name="proxy"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Google Storage bucket (optional)</FormLabel>
+                        <FormLabel>
+                          {zh ? '渠道代理（可选）' : 'Channel proxy (optional)'}
+                        </FormLabel>
                         <FormControl>
                           <Input
-                            placeholder="e.g. gs://ezlinkai-veo322"
                             {...field}
+                            type="password"
+                            autoComplete="new-password"
+                            spellCheck={false}
+                            placeholder="http://user:pass@host:8080"
+                            className="pr-10"
                           />
                         </FormControl>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          Storage bucket for Veo3 video generation. Format:
-                          gs://bucket-name. Leave blank to use the default.
-                        </div>
+                        <FormDescription>
+                          {zh
+                            ? '支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H，留空直连。获取模型时会使用当前填写的代理。'
+                            : 'Supports HTTP, HTTPS, SOCKS5 and SOCKS5H. Leave blank for a direct connection. Model discovery uses the proxy entered here.'}
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-                </>
-              )}
-
-              {form.watch('type') === '34' && (
-                <FormField
-                  control={form.control}
-                  name="user_id"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>User ID</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="User ID that generated the key"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              {/* 可灵渠道专用AK|SK输入 */}
-              {form.watch('type') === '41' && (
-                <FormField
-                  control={form.control}
-                  name="key"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>API key (Key)</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="Enter Kling AI keys, one per line, format: AK|SK"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              <>
-                {/* 批量创建开关 - 仅在创建模式下显示，且排除 Vertex AI API Key 模式（已在上方单独处理） */}
-                {channelId === 'create' &&
-                  !(
-                    form.watch('type') === '48' &&
-                    form.watch('vertex_key_type') === 'api_key'
-                  ) && (
+                  {form.watch('type') === '33' && (
                     <>
+                      {/* 密钥格式选择 */}
                       <FormField
                         control={form.control}
-                        name="batch_create"
+                        name="aws_key_type"
                         render={({ field }) => (
-                          <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                            <div className="space-y-0.5">
-                              <FormLabel className="text-base">
-                                Batch create
-                              </FormLabel>
-                              <div className="text-[0.8rem] text-muted-foreground">
-                                When enabled, enter multiple keys to create
-                                multiple channels in parallel.
+                          <FormItem>
+                            <FormLabel>
+                              {zh ? '密钥格式' : 'Key format'}
+                            </FormLabel>
+                            <Select
+                              onValueChange={field.onChange}
+                              value={field.value || ''}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder="Auto-detect format" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="ak_sk">
+                                  AK|SK|Region (SigV4)
+                                </SelectItem>
+                                <SelectItem value="api_key">
+                                  Bedrock API Key (Bearer)
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              {!field.value
+                                ? 'When not selected, the backend auto-detects the format: 2 parts = Bedrock API Key, 3 parts = AK|SK|Region.'
+                                : field.value === 'ak_sk'
+                                ? 'Format: AccessKey|SecretKey|Region, one per line.'
+                                : 'Format: BedrockAPIKey|Region, one per line (BedrockAPIKey is Base64-encoded).'}
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="key"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>API key (Key)</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                placeholder={
+                                  form.watch('aws_key_type') === 'api_key'
+                                    ? 'One per line, format: BedrockAPIKey|Region'
+                                    : 'One per line, format: AK|SK|Region'
+                                }
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </>
+                  )}
+
+                  {form.watch('type') === '48' && (
+                    <>
+                      {/* 密钥格式选择 */}
+                      <FormField
+                        control={form.control}
+                        name="vertex_key_type"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {zh ? '密钥格式' : 'Key format'}
+                            </FormLabel>
+                            <Select
+                              onValueChange={field.onChange}
+                              value={field.value || 'json'}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder="Select key format" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="json">JSON</SelectItem>
+                                <SelectItem value="api_key">API Key</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              {(field.value || 'json') === 'json'
+                                ? 'JSON mode supports manual entry or service account JSON upload.'
+                                : 'API Key mode uses a Vertex AI API key directly.'}
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      {/* JSON 模式配置 */}
+                      {(form.watch('vertex_key_type') || 'json') === 'json' && (
+                        <>
+                          {/* 密钥输入方式切换 */}
+                          <div className="space-y-3 rounded-lg border p-4">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span className="text-sm font-medium">
+                                {zh ? '密钥输入方式' : 'Key input method'}
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  variant={
+                                    vertexInputMode === 'upload'
+                                      ? 'default'
+                                      : 'outline'
+                                  }
+                                  size="sm"
+                                  onClick={() => setVertexInputMode('upload')}
+                                >
+                                  {zh ? '上传文件' : 'File upload'}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant={
+                                    vertexInputMode === 'manual'
+                                      ? 'default'
+                                      : 'outline'
+                                  }
+                                  size="sm"
+                                  onClick={() => setVertexInputMode('manual')}
+                                >
+                                  {zh ? '手动输入' : 'Manual entry'}
+                                </Button>
                               </div>
                             </div>
-                            <FormControl>
+
+                            {/* 文件上传 */}
+                            {vertexInputMode === 'upload' && (
+                              <div className="space-y-3">
+                                <FormLabel>
+                                  {zh
+                                    ? '密钥文件 (.json) *'
+                                    : 'Key file (.json) *'}
+                                </FormLabel>
+                                <FileUploader
+                                  value={vertexAiFiles}
+                                  onValueChange={setVertexAiFiles}
+                                  onUpload={handleVertexAiFileUpload}
+                                  accept={{
+                                    'application/json': ['.json'],
+                                    'text/json': ['.json'],
+                                    'text/plain': ['.json']
+                                  }}
+                                  maxSize={50 * 1024 * 1024}
+                                  maxFiles={100}
+                                  multiple={true}
+                                  className="w-full"
+                                />
+                                <div className="text-xs text-muted-foreground">
+                                  Click to upload or drag files here. JSON files
+                                  only.
+                                </div>
+                                {/* 文件预览 */}
+                                <FilePreviewList
+                                  files={parsedFilesPreview}
+                                  onClear={() => {
+                                    setParsedFilesPreview([]);
+                                    setVertexAiFiles([]);
+                                  }}
+                                  onRemove={handleRemoveFile}
+                                />
+                              </div>
+                            )}
+
+                            {/* 手动输入 */}
+                            {vertexInputMode === 'manual' && (
+                              <FormField
+                                control={form.control}
+                                name="vertex_ai_adc"
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormLabel>
+                                      Service account JSON credential
+                                    </FormLabel>
+                                    <FormControl>
+                                      <Textarea
+                                        className="h-auto max-h-48 min-h-32 resize-none overflow-auto font-mono text-sm"
+                                        placeholder='{"type": "service_account", "project_id": "...", ...}'
+                                        {...field}
+                                        onChange={(e) => {
+                                          field.onChange(e);
+                                          handleVertexAiAdcChange(
+                                            e.target.value
+                                          );
+                                        }}
+                                      />
+                                    </FormControl>
+                                    <div className="text-[0.8rem] text-muted-foreground">
+                                      Paste JSON to auto-extract project_id.
+                                    </div>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+                            )}
+                          </div>
+
+                          {/* Vertex AI JSON 模式的批量创建/聚合选项 - 仅在创建模式下显示 */}
+                          {channelId === 'create' && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-4">
+                              <div className="space-y-0.5">
+                                <div className="text-sm font-medium">
+                                  Multi-key handling
+                                </div>
+                                <div className="text-[0.8rem] text-muted-foreground">
+                                  How to handle multiple JSON credentials
+                                  uploaded or entered.
+                                </div>
+                              </div>
                               <div className="flex items-center space-x-4">
+                                <FormField
+                                  control={form.control}
+                                  name="batch_create"
+                                  render={({ field }) => (
+                                    <FormItem className="flex items-center space-x-2">
+                                      <Checkbox
+                                        id="vertex_json_batch_create"
+                                        checked={field.value}
+                                        onCheckedChange={field.onChange}
+                                      />
+                                      <label
+                                        htmlFor="vertex_json_batch_create"
+                                        className="cursor-pointer text-sm font-medium leading-none"
+                                      >
+                                        Batch create
+                                      </label>
+                                    </FormItem>
+                                  )}
+                                />
+                                {form.watch('batch_create') && (
+                                  <FormField
+                                    control={form.control}
+                                    name="aggregate_mode"
+                                    render={({ field }) => (
+                                      <FormItem className="flex items-center space-x-2">
+                                        <Checkbox
+                                          id="vertex_json_aggregate_mode"
+                                          checked={field.value}
+                                          onCheckedChange={field.onChange}
+                                        />
+                                        <label
+                                          htmlFor="vertex_json_aggregate_mode"
+                                          className="cursor-pointer text-sm font-medium leading-none"
+                                        >
+                                          Key aggregate mode
+                                        </label>
+                                      </FormItem>
+                                    )}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 提示信息 */}
+                          {channelId === 'create' && (
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              {!form.watch('batch_create')
+                                ? '💡 Default: all JSON credentials are aggregated into one channel; keys are rotated automatically.'
+                                : form.watch('aggregate_mode')
+                                ? '✅ Aggregate mode: all JSON credentials are aggregated into one channel; keys are rotated automatically.'
+                                : '📦 Batch create: each JSON credential will create a separate channel.'}
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {/* API Key 模式配置 */}
+                      {form.watch('vertex_key_type') === 'api_key' && (
+                        <div className="space-y-4">
+                          <FormField
+                            control={form.control}
+                            name="key"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>API Key *</FormLabel>
+                                <FormControl>
+                                  <Textarea
+                                    placeholder="Enter Vertex AI API Keys (one per line)"
+                                    rows={3}
+                                    {...field}
+                                  />
+                                </FormControl>
+                                <div className="text-[0.8rem] text-muted-foreground">
+                                  Authenticate with Vertex AI API Keys. Multiple
+                                  keys are supported (one per line).
+                                </div>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+
+                          {/* Vertex AI API Key 模式的批量创建/聚合选项 - 仅在创建模式下显示 */}
+                          {channelId === 'create' && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-4">
+                              <div className="space-y-0.5">
+                                <div className="text-sm font-medium">
+                                  Multi-key handling
+                                </div>
+                                <div className="text-[0.8rem] text-muted-foreground">
+                                  How to handle multiple API keys entered.
+                                </div>
+                              </div>
+                              <div className="flex items-center space-x-4">
+                                <FormField
+                                  control={form.control}
+                                  name="batch_create"
+                                  render={({ field }) => (
+                                    <FormItem className="flex items-center space-x-2">
+                                      <Checkbox
+                                        id="vertex_batch_create"
+                                        checked={field.value}
+                                        onCheckedChange={field.onChange}
+                                      />
+                                      <label
+                                        htmlFor="vertex_batch_create"
+                                        className="cursor-pointer text-sm font-medium leading-none"
+                                      >
+                                        Batch create
+                                      </label>
+                                    </FormItem>
+                                  )}
+                                />
+                                {form.watch('batch_create') && (
+                                  <FormField
+                                    control={form.control}
+                                    name="aggregate_mode"
+                                    render={({ field }) => (
+                                      <FormItem className="flex items-center space-x-2">
+                                        <Checkbox
+                                          id="vertex_aggregate_mode"
+                                          checked={field.value}
+                                          onCheckedChange={field.onChange}
+                                        />
+                                        <label
+                                          htmlFor="vertex_aggregate_mode"
+                                          className="cursor-pointer text-sm font-medium leading-none"
+                                        >
+                                          Key aggregate mode
+                                        </label>
+                                      </FormItem>
+                                    )}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 提示信息 */}
+                          <div className="text-[0.8rem] text-muted-foreground">
+                            {!form.watch('batch_create')
+                              ? '💡 Default: all keys are aggregated into one channel; keys are rotated automatically.'
+                              : form.watch('aggregate_mode')
+                              ? '✅ Aggregate mode: all keys are aggregated into one channel; keys are rotated automatically.'
+                              : '📦 Batch create: each key will create a separate channel.'}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 部署地区配置 */}
+                      <div className="space-y-4 rounded-lg border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <span className="text-sm font-medium">
+                            {zh ? '部署区域' : 'Deployment region'}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant={
+                                vertexRegionMode === 'visual'
+                                  ? 'default'
+                                  : 'outline'
+                              }
+                              size="sm"
+                              onClick={() => setVertexRegionMode('visual')}
+                            >
+                              {zh ? '可视化' : 'Visual'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant={
+                                vertexRegionMode === 'manual'
+                                  ? 'default'
+                                  : 'outline'
+                              }
+                              size="sm"
+                              onClick={() => setVertexRegionMode('manual')}
+                            >
+                              {zh ? '手动编辑' : 'Manual edit'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                // 填入模板
+                                form.setValue(
+                                  'vertex_model_region',
+                                  JSON.stringify(
+                                    {
+                                      'gemini-2.5-pro': 'us-central1',
+                                      'gemini-2.5-flash': 'us-east5'
+                                    },
+                                    null,
+                                    2
+                                  )
+                                );
+                              }}
+                            >
+                              {zh ? '填入模板' : 'Fill template'}
+                            </Button>
+                          </div>
+                        </div>
+
+                        {/* 可视化模式 */}
+                        {vertexRegionMode === 'visual' && (
+                          <div className="space-y-4">
+                            {/* 默认区域 */}
+                            <FormField
+                              control={form.control}
+                              name="region"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Default region</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      placeholder="Default region, e.g. us-central1"
+                                      {...field}
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+
+                            {/* 模型专用区域 */}
+                            <div className="space-y-3">
+                              <FormLabel>Model-specific regions</FormLabel>
+                              {vertexModelRegions.map((item, index) => (
+                                <div
+                                  key={index}
+                                  className="flex items-center gap-2"
+                                >
+                                  <Input
+                                    placeholder="Model name"
+                                    value={item.model}
+                                    onChange={(e) => {
+                                      const newRegions = [
+                                        ...vertexModelRegions
+                                      ];
+                                      newRegions[index].model = e.target.value;
+                                      setVertexModelRegions(newRegions);
+                                      updateVertexModelRegionField(newRegions);
+                                    }}
+                                    className="flex-1"
+                                  />
+                                  <Input
+                                    placeholder="Region"
+                                    value={item.region}
+                                    onChange={(e) => {
+                                      const newRegions = [
+                                        ...vertexModelRegions
+                                      ];
+                                      newRegions[index].region = e.target.value;
+                                      setVertexModelRegions(newRegions);
+                                      updateVertexModelRegionField(newRegions);
+                                    }}
+                                    className="flex-1"
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => {
+                                      const newRegions =
+                                        vertexModelRegions.filter(
+                                          (_, i) => i !== index
+                                        );
+                                      setVertexModelRegions(newRegions);
+                                      updateVertexModelRegionField(newRegions);
+                                    }}
+                                  >
+                                    Delete
+                                  </Button>
+                                </div>
+                              ))}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setVertexModelRegions([
+                                    ...vertexModelRegions,
+                                    { model: '', region: '' }
+                                  ]);
+                                }}
+                              >
+                                + Add model region
+                              </Button>
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              Set default and model-specific regions.
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 手动编辑模式 */}
+                        {vertexRegionMode === 'manual' && (
+                          <FormField
+                            control={form.control}
+                            name="vertex_model_region"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Model region map (JSON)</FormLabel>
+                                <FormControl>
+                                  <Textarea
+                                    className="h-auto min-h-24 resize-none font-mono text-sm"
+                                    placeholder='{"gemini-2.5-pro": "us-central1", "gemini-2.5-flash": "us-east5"}'
+                                    {...field}
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                        )}
+                      </div>
+
+                      {/* Google Storage (可选) */}
+                      <FormField
+                        control={form.control}
+                        name="google_storage"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              Google Storage bucket (optional)
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="e.g. gs://ezlinkai-veo322"
+                                {...field}
+                              />
+                            </FormControl>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              Storage bucket for Veo3 video generation. Format:
+                              gs://bucket-name. Leave blank to use the default.
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </>
+                  )}
+
+                  {form.watch('type') === '34' && (
+                    <FormField
+                      control={form.control}
+                      name="user_id"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>User ID</FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="User ID that generated the key"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+
+                  {/* 可灵渠道专用AK|SK输入 */}
+                  {form.watch('type') === '41' && (
+                    <FormField
+                      control={form.control}
+                      name="key"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>API key (Key)</FormLabel>
+                          <FormControl>
+                            <Textarea
+                              placeholder="Enter Kling AI keys, one per line, format: AK|SK"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+
+                  <>
+                    {/* 批量创建开关 - 仅在创建模式下显示，且排除 Vertex AI API Key 模式（已在上方单独处理） */}
+                    {channelId === 'create' &&
+                      !(
+                        form.watch('type') === '48' &&
+                        form.watch('vertex_key_type') === 'api_key'
+                      ) && (
+                        <>
+                          <FormField
+                            control={form.control}
+                            name="batch_create"
+                            render={({ field }) => (
+                              <FormItem className="flex flex-wrap items-center justify-between gap-2 space-y-0 rounded-lg border bg-muted/30 p-3">
+                                <div className="space-y-1">
+                                  <FormLabel>
+                                    {zh ? '批量创建' : 'Batch create'}
+                                  </FormLabel>
+                                  <FormDescription>
+                                    {zh
+                                      ? '每行填写一个密钥，可选择聚合为同一渠道。'
+                                      : 'One key per line. Optionally combine keys in one channel.'}
+                                  </FormDescription>
+                                </div>
+                                <FormControl>
+                                  <Switch
+                                    checked={field.value}
+                                    onCheckedChange={field.onChange}
+                                  />
+                                </FormControl>
                                 {form.watch('batch_create') && (
                                   <FormField
                                     control={form.control}
@@ -3326,89 +2706,200 @@ export default function ChannelForm() {
                                           htmlFor="aggregate_mode"
                                           className="cursor-pointer text-sm font-medium leading-none"
                                         >
-                                          Key aggregate mode
+                                          {zh
+                                            ? '聚合为一个渠道'
+                                            : 'Combine keys'}
                                         </label>
                                       </FormItem>
                                     )}
                                   />
                                 )}
-                                <Checkbox
-                                  checked={field.value}
-                                  onCheckedChange={field.onChange}
-                                />
-                              </div>
-                            </FormControl>
-                          </FormItem>
-                        )}
-                      />
+                              </FormItem>
+                            )}
+                          />
 
-                      {/* 批量创建进度显示 */}
-                      {form.watch('batch_create') &&
-                        isSubmitting &&
-                        batchProgress.total > 0 && (
-                          <div className="rounded border border-green-200 bg-green-50 p-4">
-                            <div className="mb-2 flex items-center justify-between">
-                              <span className="text-sm font-medium text-green-800">
-                                Batch create progress
-                              </span>
-                              <span className="text-sm text-green-600">
-                                {batchProgress.current} / {batchProgress.total}
-                              </span>
-                            </div>
-                            <div className="h-2 w-full rounded-full bg-green-200">
-                              <div
-                                className="h-2 rounded-full bg-green-600 transition-all duration-300"
-                                style={{
-                                  width: `${
-                                    batchProgress.total > 0
-                                      ? (batchProgress.current /
-                                          batchProgress.total) *
-                                        100
-                                      : 0
-                                  }%`
-                                }}
-                              ></div>
-                            </div>
-                            <div className="mt-1 text-xs text-green-600">
-                              {batchProgress.current === batchProgress.total
-                                ? 'Done! Redirecting...'
-                                : 'Creating channels in parallel...'}
+                          {/* 批量创建进度显示 */}
+                          {form.watch('batch_create') &&
+                            isSubmitting &&
+                            batchProgress.total > 0 && (
+                              <div className="rounded border border-green-200 bg-green-50 p-4">
+                                <div className="mb-2 flex items-center justify-between">
+                                  <span className="text-sm font-medium text-green-800">
+                                    Batch create progress
+                                  </span>
+                                  <span className="text-sm text-green-600">
+                                    {batchProgress.current} /{' '}
+                                    {batchProgress.total}
+                                  </span>
+                                </div>
+                                <div className="h-2 w-full rounded-full bg-green-200">
+                                  <div
+                                    className="h-2 rounded-full bg-green-600 transition-all duration-300"
+                                    style={{
+                                      width: `${
+                                        batchProgress.total > 0
+                                          ? (batchProgress.current /
+                                              batchProgress.total) *
+                                            100
+                                          : 0
+                                      }%`
+                                    }}
+                                  ></div>
+                                </div>
+                                <div className="mt-1 text-xs text-green-600">
+                                  {batchProgress.current === batchProgress.total
+                                    ? 'Done! Redirecting...'
+                                    : 'Creating channels in parallel...'}
+                                </div>
+                              </div>
+                            )}
+                        </>
+                      )}
+
+                    {/* 根据批量创建开关显示不同的密钥输入界面 - 排除 Vertex AI API Key 模式（已在上方单独处理） */}
+                    {form.watch('batch_create') &&
+                    channelId === 'create' &&
+                    !(
+                      form.watch('type') === '48' &&
+                      form.watch('vertex_key_type') === 'api_key'
+                    ) ? (
+                      <div className="space-y-4">
+                        <FormField
+                          control={form.control}
+                          name="batch_keys"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {zh ? '批量密钥' : 'Batch keys'}
+                              </FormLabel>
+                              <FormControl>
+                                <Textarea
+                                  className="h-auto max-h-64 min-h-32 resize-none overflow-auto"
+                                  placeholder={
+                                    zh
+                                      ? '每行填写一个密钥'
+                                      : 'Enter one key per line.'
+                                  }
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+
+                        {/* Vertex AI 批量JSON文件上传提示 */}
+                        {form.watch('type') === '48' && (
+                          <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950">
+                            <div className="text-sm text-blue-700 dark:text-blue-300">
+                              💡 <strong>Vertex AI tip</strong>: Use the
+                              &quot;Vertex AI JSON file upload&quot; section
+                              above to upload multiple JSON files in batch.
                             </div>
                           </div>
                         )}
-                    </>
-                  )}
+                      </div>
+                    ) : (
+                      form.watch('type') !== '33' &&
+                      form.watch('type') !== '41' &&
+                      form.watch('type') !== '48' && (
+                        <FormField
+                          control={form.control}
+                          name="key"
+                          render={({ field }) => {
+                            // 检查当前渠道是否为多密钥聚合渠道
+                            const isMultiKey = (channelData as any)
+                              ?.multi_key_info?.is_multi_key;
 
-                {/* 根据批量创建开关显示不同的密钥输入界面 - 排除 Vertex AI API Key 模式（已在上方单独处理） */}
-                {form.watch('batch_create') &&
-                channelId === 'create' &&
-                !(
-                  form.watch('type') === '48' &&
-                  form.watch('vertex_key_type') === 'api_key'
-                ) ? (
-                  <div className="space-y-4">
+                            return (
+                              <FormItem>
+                                <FormLabel>
+                                  {isMultiKey
+                                    ? zh
+                                      ? '密钥管理'
+                                      : 'Key management'
+                                    : zh
+                                    ? 'API 密钥'
+                                    : 'API key'}
+                                  {isMultiKey && (
+                                    <span className="ml-2 text-xs text-blue-600">
+                                      {zh
+                                        ? '多密钥聚合渠道'
+                                        : '(Multi-key aggregate channel)'}
+                                    </span>
+                                  )}
+                                </FormLabel>
+                                <FormControl>
+                                  {isMultiKey ? (
+                                    <div className="space-y-3">
+                                      <Textarea
+                                        className="h-auto max-h-48 min-h-24 resize-none overflow-auto"
+                                        placeholder={
+                                          zh
+                                            ? '留空保留现有密钥。导入时每行一个，请核对追加或覆盖模式。'
+                                            : 'Leave blank to keep existing keys. Enter one new key per line and check the import mode.'
+                                        }
+                                        {...field}
+                                      />
+
+                                      {/* Vertex AI 多密钥JSON文件上传提示 */}
+                                      {form.watch('type') === '48' && (
+                                        <div className="rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800 dark:bg-green-950">
+                                          <div className="text-sm text-green-700 dark:text-green-300">
+                                            💡 <strong>Vertex AI tip</strong>:
+                                            Use the &quot;Vertex AI JSON file
+                                            upload&quot; section above to upload
+                                            multiple JSON files.
+                                            <br />
+                                            🔧 Keys will be processed according
+                                            to the current edit mode (
+                                            {form.watch('batch_import_mode') ===
+                                            0
+                                              ? 'overwrite'
+                                              : 'append'}
+                                            ).
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <Input
+                                      type="password"
+                                      autoComplete="new-password"
+                                      spellCheck={false}
+                                      placeholder={type2secretPrompt(
+                                        form.watch('type')
+                                      )}
+                                      {...field}
+                                    />
+                                  )}
+                                </FormControl>
+                                {isMultiKey && (
+                                  <FormDescription>
+                                    {zh
+                                      ? '追加模式保留已有密钥，覆盖模式将替换全部已有密钥。'
+                                      : 'Append keeps existing keys. Overwrite replaces them.'}
+                                  </FormDescription>
+                                )}
+                                <FormMessage />
+                              </FormItem>
+                            );
+                          }}
+                        />
+                      )
+                    )}
+                  </>
+
+                  {form.watch('type') === '37' && (
                     <FormField
                       control={form.control}
-                      name="batch_keys"
+                      name="user_id"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Batch keys</FormLabel>
+                          <FormLabel>{zh ? '账号 ID' : 'Account ID'}</FormLabel>
                           <FormControl>
-                            <Textarea
-                              className="h-auto max-h-64 min-h-32 resize-none overflow-auto"
-                              placeholder={`Enter keys one per line.
-
-🚀 Performance:
-• Parallel processing — 10x faster
-• Batches of 10 to reduce server load
-• Progress shown automatically
-
-Example:
-sk-1234567890abcdef
-sk-0987654321fedcba
-sk-abcdef1234567890
-
-${type2secretPrompt(form.watch('type'))}`}
+                            <Input
+                              placeholder="Enter Account ID, e.g. d8d7c61dbc334c32d3ced580e4bf42b4"
                               {...field}
                             />
                           </FormControl>
@@ -3416,816 +2907,912 @@ ${type2secretPrompt(form.watch('type'))}`}
                         </FormItem>
                       )}
                     />
+                  )}
+                  {/* 多密钥配置选项 - 只在多密钥渠道时显示 */}
+                  {((channelData as any)?.multi_key_info?.is_multi_key ||
+                    form.watch('aggregate_mode')) && (
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="key_selection_mode"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {zh ? '密钥选择方式' : 'Key selection mode'}
+                            </FormLabel>
+                            <Select
+                              onValueChange={(value) =>
+                                field.onChange(parseInt(value))
+                              }
+                              value={field.value?.toString()}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder="Select key selection mode" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="0">
+                                  {zh ? '轮询' : 'Round-robin'}
+                                </SelectItem>
+                                <SelectItem value="1">
+                                  {zh ? '随机' : 'Random'}
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              {field.value === 0
+                                ? zh
+                                  ? '依次轮询各密钥。'
+                                  : 'Use keys in order.'
+                                : zh
+                                ? '随机选择一个密钥。'
+                                : 'Pick a key at random.'}
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-                    {/* Vertex AI 批量JSON文件上传提示 */}
-                    {form.watch('type') === '48' && (
-                      <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950">
-                        <div className="text-sm text-blue-700 dark:text-blue-300">
-                          💡 <strong>Vertex AI tip</strong>: Use the
-                          &quot;Vertex AI JSON file upload&quot; section above
-                          to upload multiple JSON files in batch.
+                      <FormField
+                        control={form.control}
+                        name="batch_import_mode"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {zh ? '密钥编辑模式' : 'Key edit mode'}
+                            </FormLabel>
+                            <Select
+                              onValueChange={(value) =>
+                                field.onChange(parseInt(value))
+                              }
+                              value={field.value?.toString()}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder="Select key edit mode" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="0">
+                                  {zh ? '覆盖' : 'Overwrite'}
+                                </SelectItem>
+                                <SelectItem value="1">
+                                  {zh ? '追加' : 'Append'}
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              {field.value === 0
+                                ? zh
+                                  ? '修改时覆盖原有密钥。'
+                                  : 'Overwrites existing keys on edit.'
+                                : zh
+                                ? '修改时追加新密钥。'
+                                : 'Appends to existing keys on edit.'}
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  )}
+                </section>
+              </div>{' '}
+              {/* 特殊类型配置 */}
+              {(form.watch('type') === '18' ||
+                form.watch('type') === '21' ||
+                form.watch('type') === '17' ||
+                form.watch('type') === '34' ||
+                form.watch('type') === '40') && (
+                <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
+                  <h3
+                    id="channel-special"
+                    className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
+                  >
+                    {zh ? '渠道专属配置' : 'Special configuration'}
+                  </h3>
+                  <div className="space-y-4">
+                    {form.watch('type') === '18' && (
+                      <FormField
+                        control={form.control}
+                        name="other"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Spark model version</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                className="h-auto max-h-24 min-h-16 resize-none overflow-auto border-gray-300 focus:border-gray-500"
+                                placeholder="Enter Spark model version (from the API URL), e.g. v2.1"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+
+                    {form.watch('type') === '21' && (
+                      <FormField
+                        control={form.control}
+                        name="other"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Knowledge base ID</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="Enter knowledge base ID, e.g. 123456"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+
+                    {form.watch('type') === '17' && (
+                      <FormField
+                        control={form.control}
+                        name="other"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Plugin parameter</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="Enter plugin parameter (the value of the X-DashScope-Plugin request header)"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+
+                    {form.watch('type') === '34' && (
+                      <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950">
+                        <div className="mb-2 flex items-center gap-2">
+                          <span className="text-blue-600">ℹ️</span>
+                          <span className="font-medium text-blue-800 dark:text-blue-200">
+                            Coze configuration notes
+                          </span>
                         </div>
+                        <p className="text-sm text-blue-700 dark:text-blue-300">
+                          For Coze, the model name is the Bot ID. You can add a{' '}
+                          <code className="rounded bg-blue-100 px-1 dark:bg-blue-900">
+                            bot-
+                          </code>
+                          prefix, e.g.
+                          <code className="rounded bg-blue-100 px-1 dark:bg-blue-900">
+                            bot-123456
+                          </code>
+                        </p>
+                      </div>
+                    )}
+
+                    {form.watch('type') === '40' && (
+                      <div className="rounded-lg border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
+                        <div className="mb-2 flex items-center gap-2">
+                          <span className="text-green-600">ℹ️</span>
+                          <span className="font-medium text-green-800 dark:text-green-200">
+                            Doubao configuration notes
+                          </span>
+                        </div>
+                        <p className="text-sm text-green-700 dark:text-green-300">
+                          For Doubao, you must manually go to the{' '}
+                          <a
+                            target="_blank"
+                            href="https://console.volcengine.com/ark/region:ark+cn-beijing/endpoint"
+                            className="text-green-600 underline hover:text-green-800"
+                          >
+                            Model inference page
+                          </a>{' '}
+                          to create an inference endpoint. Use the endpoint name
+                          as the model name, e.g.
+                          <code className="rounded bg-green-100 px-1 dark:bg-green-900">
+                            ep-20240608051426-tkxvl
+                          </code>
+                        </p>
                       </div>
                     )}
                   </div>
-                ) : (
-                  form.watch('type') !== '33' &&
-                  form.watch('type') !== '41' &&
-                  form.watch('type') !== '48' && (
-                    <FormField
-                      control={form.control}
-                      name="key"
-                      render={({ field }) => {
-                        // 检查当前渠道是否为多密钥聚合渠道
-                        const isMultiKey = (channelData as any)?.multi_key_info
-                          ?.is_multi_key;
-
-                        return (
-                          <FormItem>
-                            <FormLabel>
-                              {isMultiKey ? 'Key management' : 'API key'}
-                              {isMultiKey && (
-                                <span className="ml-2 text-xs text-blue-600">
-                                  (Multi-key aggregate channel)
-                                </span>
-                              )}
-                            </FormLabel>
-                            <FormControl>
-                              {isMultiKey ? (
-                                <div className="space-y-3">
-                                  <Textarea
-                                    className="h-auto max-h-48 min-h-24 resize-none overflow-auto"
-                                    placeholder={`Multi-key aggregate channel key management:
-
-🔑 Add keys:
-• One key per line
-• Paste multiple keys at once
-• Append or overwrite existing keys based on edit mode
-
-⚙️ Current config:
-• Key selection: ${
-                                      form.watch('key_selection_mode') === 0
-                                        ? 'Round-robin'
-                                        : 'Random'
-                                    }
-• Edit mode: ${form.watch('batch_import_mode') === 0 ? 'Overwrite' : 'Append'}
-
-💡 You can change key selection and edit mode in the channel settings.`}
-                                    {...field}
-                                  />
-
-                                  {/* Vertex AI 多密钥JSON文件上传提示 */}
-                                  {form.watch('type') === '48' && (
-                                    <div className="rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800 dark:bg-green-950">
-                                      <div className="text-sm text-green-700 dark:text-green-300">
-                                        💡 <strong>Vertex AI tip</strong>: Use
-                                        the &quot;Vertex AI JSON file
-                                        upload&quot; section above to upload
-                                        multiple JSON files.
-                                        <br />
-                                        🔧 Keys will be processed according to
-                                        the current edit mode (
-                                        {form.watch('batch_import_mode') === 0
-                                          ? 'overwrite'
-                                          : 'append'}
-                                        ).
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              ) : (
-                                <Input
-                                  placeholder={type2secretPrompt(
-                                    form.watch('type')
-                                  )}
-                                  {...field}
-                                />
-                              )}
-                            </FormControl>
-                            {isMultiKey && (
-                              <div className="text-xs text-gray-600">
-                                <p>
-                                  • <strong>Append mode</strong>: new keys are
-                                  added to the existing key list.
-                                </p>
-                                <p>
-                                  • <strong>Overwrite mode</strong>: new keys
-                                  replace all existing keys.
-                                </p>
-                                <p>
-                                  • Edit mode can be changed in the key
-                                  configuration section above.
-                                </p>
-                              </div>
-                            )}
-                            <FormMessage />
-                          </FormItem>
-                        );
-                      }}
-                    />
-                  )
-                )}
-              </>
-
-              {form.watch('type') === '37' && (
-                <FormField
-                  control={form.control}
-                  name="user_id"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Account ID</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="Enter Account ID, e.g. d8d7c61dbc334c32d3ced580e4bf42b4"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                </div>
               )}
-
-              {form.watch('type') !== '3' &&
-                form.watch('type') !== '8' &&
-                form.watch('type') !== '22' &&
-                form.watch('type') !== '33' && (
+            </TabsContent>
+            {showModels && (
+              <TabsContent
+                forceMount
+                value="models"
+                className="space-y-5 data-[state=inactive]:hidden"
+              >
+                <section className={sectionClass}>
+                  <h2 id="channel-models" className={headingClass}>
+                    <Layers3 />
+                    {zh ? '模型配置' : 'Supported models'}
+                  </h2>
                   <FormField
                     control={form.control}
-                    name="base_url"
+                    name="models"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>
-                          {zh ? '上游地址（Base URL）' : 'Upstream base URL'}
-                        </FormLabel>
                         <FormControl>
-                          <Textarea
-                            className="h-auto max-h-64 min-h-32 resize-none overflow-auto"
-                            placeholder={
-                              form.watch('type') === '15'
-                                ? 'Default: https://qianfan.baidubce.com (also accepts /v2 or /anthropic).'
-                                : form.watch('type') === '50'
-                                ? 'Default: https://api.typesafe.ai (also accepts /v1 or /v1/systemone).'
-                                : form.watch('type') === '51'
-                                ? 'Default: https://ai-gateway.vercel.sh'
-                                : 'https://api.example.com'
+                          <div tabIndex={-1}>
+                            <ChannelModelPicker
+                              options={modelOptions}
+                              related={relatedModels[form.watch('type')]}
+                              selected={field.value ?? []}
+                              onChange={field.onChange}
+                              fetchModels={fetchUpstreamModels}
+                              fetching={isFetchingModels}
+                            />
+                          </div>
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="customModelName"
+                    render={({ field }) => {
+                      function addCustom() {
+                        const names = field.value
+                          ?.split(',')
+                          .map((model) => model.trim())
+                          .filter(Boolean);
+                        if (!names?.length) return;
+                        form.setValue(
+                          'models',
+                          Array.from(new Set([...models, ...names])),
+                          { shouldValidate: true, shouldDirty: true }
+                        );
+                        field.onChange('');
+                      }
+                      return (
+                        <FormItem className="border-t pt-4">
+                          <FormLabel>
+                            {zh ? '自定义模型' : 'Custom models'}
+                          </FormLabel>
+                          <div className="flex items-center gap-2">
+                            <div className="min-w-0 flex-1">
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  placeholder={
+                                    zh
+                                      ? '多个模型名称用英文逗号分隔'
+                                      : 'Model names separated by commas'
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      addCustom();
+                                    }
+                                  }}
+                                />
+                              </FormControl>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={addCustom}
+                            >
+                              {zh ? '添加模型' : 'Add models'}
+                            </Button>
+                          </div>
+                          <FormMessage />
+                        </FormItem>
+                      );
+                    }}
+                  />
+                </section>
+                <section className={sectionClass}>
+                  <h2 className={headingClass}>
+                    <Network />
+                    {zh ? '映射与请求头' : 'Mapping and headers'}
+                  </h2>
+                  <FormField
+                    control={form.control}
+                    name="model_mapping"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormControl>
+                          <JSONEditor
+                            label={zh ? '模型映射' : 'Model mapping'}
+                            value={field.value || ''}
+                            onChange={field.onChange}
+                            placeholder={`Optional. Rewrites model names in request bodies. Format: JSON string.\nExample:\n${JSON.stringify(
+                              MODEL_MAPPING_EXAMPLE,
+                              null,
+                              2
+                            )}`}
+                            template={MODEL_MAPPING_EXAMPLE}
+                            templateLabel={zh ? '填入模板' : 'Fill template'}
+                            keyPlaceholder={
+                              zh ? '请求模型名称' : 'Requested model name'
                             }
-                            {...field}
+                            valuePlaceholder={
+                              zh ? '上游模型名称' : 'Actual model name to use'
+                            }
+                            extraText={
+                              form.watch('type') === '51'
+                                ? 'Claude aliases are converted to Vercel model IDs automatically. Add a mapping to override the default target.'
+                                : zh
+                                ? '将请求模型名映射为上游实际使用的模型名。'
+                                : 'Keys are the requested model name, values are the replacement.'
+                            }
+                            channelModels={form.watch('models') || []}
+                            onAddModels={(models) => {
+                              const currentModels =
+                                form.getValues('models') || [];
+                              const merged = Array.from(
+                                new Set([...currentModels, ...models])
+                              );
+                              form.setValue('models', merged, {
+                                shouldValidate: true
+                              });
+                            }}
                           />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-                )}
-              {form.watch('type') === '22' && (
-                <FormField
-                  control={form.control}
-                  name="base_url"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Private deployment address</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          className="h-auto max-h-64 min-h-32 resize-none overflow-auto"
-                          placeholder="Enter private deployment address, e.g. https://fastgpt.run/api/openapi"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
 
-              <FormField
-                control={form.control}
-                name="priority"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Priority</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        min="0"
-                        placeholder="Enter priority (default 0)"
-                        {...field}
-                        value={field.value || ''}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          field.onChange(
-                            value === '' ? undefined : parseInt(value)
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="weight"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Weight</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        min="0"
-                        placeholder="Enter weight (default 0)"
-                        {...field}
-                        value={field.value || ''}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          field.onChange(
-                            value === '' ? undefined : parseInt(value)
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="discount"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t.channelForm.discountLabel}</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        min="0.01"
-                        max="1"
-                        step="0.01"
-                        placeholder={t.channelForm.discountPlaceholder}
-                        {...field}
-                        value={field.value ?? 1}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          const parsed = parseFloat(value);
-                          field.onChange(
-                            value === '' || isNaN(parsed) ? 1 : parsed
-                          );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="billing_tag"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t.channelForm.billingTagLabel}</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder={t.channelForm.billingTagPlaceholder}
-                        list="channel-billing-tag-options"
-                        autoComplete="off"
-                        {...field}
-                        value={field.value || ''}
-                      />
-                    </FormControl>
-                    <datalist id="channel-billing-tag-options">
-                      {billingTagOptions.map((tag) => (
-                        <option key={tag} value={tag} />
-                      ))}
-                    </datalist>
-                    <FormDescription>
-                      {t.channelForm.billingTagHint}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="auto_disabled"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                    <div className="space-y-0.5">
-                      <FormLabel className="text-base">Auto-disable</FormLabel>
-                      <div className="text-[0.8rem] text-muted-foreground">
-                        When enabled, the channel will be automatically disabled
-                        if it encounters errors.
-                      </div>
-                    </div>
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="auto_enabled"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                    <div className="space-y-0.5">
-                      <FormLabel className="text-base">Auto-enable</FormLabel>
-                      <div className="text-[0.8rem] text-muted-foreground">
-                        When enabled, auto-disabled channels will be
-                        automatically restored after passing a scheduled test.
-                      </div>
-                    </div>
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="test_model"
-                render={({ field }) => (
-                  <FormItem className="rounded-lg border p-4">
-                    <FormLabel className="text-base">Test model</FormLabel>
-                    <div className="mb-2 text-[0.8rem] text-muted-foreground">
-                      Model to use when auto-testing this channel. Leave blank
-                      to use the first supported model.
-                    </div>
-                    <FormControl>
-                      <Input
-                        placeholder="e.g. gpt-3.5-turbo"
-                        {...field}
-                        value={field.value ?? ''}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {['14', '33', '51'].includes(form.watch('type')) && (
-                <FormField
-                  control={form.control}
-                  name="support_count_tokens"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between rounded-lg border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-800 dark:bg-blue-950/30">
-                      <div className="space-y-0.5">
-                        <FormLabel className="text-base">
-                          Support token counting
-                        </FormLabel>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          When enabled, this channel can handle
-                          /v1/messages/count_tokens requests. Ensure the
-                          upstream API supports this.
-                        </div>
-                      </div>
-                      <FormControl>
-                        <Checkbox
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              {['14', '33', '48', '51'].includes(form.watch('type')) && (
-                <FormField
-                  control={form.control}
-                  name="beta_filter_mode"
-                  render={({ field }) => (
-                    <FormItem className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
-                      <div className="space-y-0.5">
-                        <FormLabel className="text-base">
-                          Beta flag filter mode
-                        </FormLabel>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          Filter incompatible beta flags from clients to prevent
-                          400 errors from upstream.
-                        </div>
-                      </div>
-                      <FormControl>
-                        <Select
-                          value={field.value || ''}
-                          onValueChange={field.onChange}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="No filter (pass through)" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">
-                              No filter (pass through)
-                            </SelectItem>
-                            <SelectItem value="bedrock">
-                              Filter for AWS Bedrock compatibility
-                            </SelectItem>
-                            <SelectItem value="vertex">
-                              Filter for Vertex AI compatibility
-                            </SelectItem>
-                            <SelectItem value="bedrock_vertex">
-                              Bedrock + Vertex AI compatible (strictest)
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              {/* 多密钥配置选项 - 只在多密钥渠道时显示 */}
-              {((channelData as any)?.multi_key_info?.is_multi_key ||
-                form.watch('aggregate_mode')) && (
-                <div className="grid grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
-                    name="key_selection_mode"
+                    name="header_override"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Key selection mode</FormLabel>
-                        <Select
-                          onValueChange={(value) =>
-                            field.onChange(parseInt(value))
-                          }
-                          value={field.value?.toString()}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select key selection mode" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="0">Round-robin</SelectItem>
-                            <SelectItem value="1">Random</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          {field.value === 0
-                            ? 'Use keys in order.'
-                            : 'Pick a key at random.'}
-                        </div>
+                        <FormControl>
+                          <JSONEditor
+                            label={
+                              zh ? '自定义请求头' : 'Custom request headers'
+                            }
+                            value={field.value || ''}
+                            onChange={field.onChange}
+                            placeholder={`Optional. Add or override HTTP headers for forwarded requests. Format: JSON string.\nExample:\n${JSON.stringify(
+                              {
+                                'X-Custom-Header': 'custom-value',
+                                Authorization: 'Bearer {api_key}'
+                              },
+                              null,
+                              2
+                            )}\n\nSupported variable: {api_key} is replaced with the actual API key.`}
+                            template={{
+                              'X-Custom-Header': 'custom-value',
+                              Authorization: 'Bearer {api_key}'
+                            }}
+                            templateLabel={zh ? '填入模板' : 'Fill template'}
+                            keyPlaceholder={zh ? '请求头名称' : 'Header name'}
+                            valuePlaceholder={zh ? '请求头值' : 'Header value'}
+                            extraText={
+                              zh
+                                ? '渠道请求头的优先级最高，将覆盖客户端发送的同名请求头。'
+                                : 'Channel-level headers take the highest priority and will override any headers from the client.'
+                            }
+                          />
+                        </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-
-                  <FormField
-                    control={form.control}
-                    name="batch_import_mode"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Key edit mode</FormLabel>
-                        <Select
-                          onValueChange={(value) =>
-                            field.onChange(parseInt(value))
-                          }
-                          value={field.value?.toString()}
-                        >
+                </section>
+              </TabsContent>
+            )}
+            <TabsContent
+              forceMount
+              value="routing"
+              className="data-[state=inactive]:hidden"
+            >
+              <div className={columnLayout}>
+                <section className={sectionClass}>
+                  <h2 className={headingClass} id="channel-routing">
+                    <Route />
+                    {zh ? '流量分配与计费' : 'Routing and billing'}
+                  </h2>
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField
+                      control={form.control}
+                      name="priority"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{zh ? '优先级' : 'Priority'}</FormLabel>
                           <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select key edit mode" />
-                            </SelectTrigger>
+                            <Input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              {...field}
+                              value={field.value ?? ''}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                field.onChange(
+                                  value === '' ? undefined : parseInt(value)
+                                );
+                              }}
+                            />
                           </FormControl>
-                          <SelectContent>
-                            <SelectItem value="0">Overwrite</SelectItem>
-                            <SelectItem value="1">Append</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <div className="text-[0.8rem] text-muted-foreground">
-                          {field.value === 0
-                            ? 'Overwrites existing keys on edit.'
-                            : 'Appends to existing keys on edit.'}
-                        </div>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              )}
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
 
-              {/* 上游模型巡检配置 */}
-              <div className="rounded-xl border bg-card p-4 sm:p-5">
-                <h3
-                  id="channel-patrol"
-                  className="mb-4 scroll-mt-20 border-b pb-3 text-base font-semibold"
-                >
-                  {zh ? '上游模型巡检' : 'Upstream model patrol'}
-                </h3>
-                <div className="space-y-4">
-                  {/* 开启巡检开关 */}
-                  <div className="flex flex-row items-center justify-between rounded-lg border border-indigo-200 bg-white p-4 dark:border-indigo-700 dark:bg-gray-800">
-                    <div className="space-y-0.5">
-                      <div className="text-base font-medium text-gray-700 dark:text-gray-300">
-                        Enable upstream model patrol
-                      </div>
-                      <div className="text-[0.8rem] text-muted-foreground">
-                        When enabled, the system periodically checks upstream
-                        for added or removed models.
-                      </div>
-                    </div>
-                    <Checkbox
-                      checked={upstreamCheckEnabled}
-                      onCheckedChange={(v) => setUpstreamCheckEnabled(!!v)}
-                      className="data-[state=checked]:border-indigo-500 data-[state=checked]:bg-indigo-500"
+                    <FormField
+                      control={form.control}
+                      name="weight"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{zh ? '权重' : 'Weight'}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              {...field}
+                              value={field.value ?? ''}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                field.onChange(
+                                  value === '' ? undefined : parseInt(value)
+                                );
+                              }}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
                   </div>
+                  <FormField
+                    control={form.control}
+                    name="discount"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t.channelForm.discountLabel}</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="number"
+                            min="0.01"
+                            max="1"
+                            step="0.01"
+                            placeholder={t.channelForm.discountPlaceholder}
+                            {...field}
+                            value={field.value ?? 1}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              const parsed = parseFloat(value);
+                              field.onChange(
+                                value === '' || isNaN(parsed) ? 1 : parsed
+                              );
+                            }}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
 
-                  {/* 自动同步/删除 - 仅当巡检开启时显示 */}
-                  {upstreamCheckEnabled && (
-                    <div className="space-y-3">
-                      {/* 自动同步新增 */}
-                      <div className="flex flex-row items-center justify-between rounded-lg border border-indigo-200 bg-white p-4 dark:border-indigo-700 dark:bg-gray-800">
-                        <div className="space-y-0.5">
-                          <div className="text-base font-medium text-gray-700 dark:text-gray-300">
-                            Auto-sync new models
+                  <FormField
+                    control={form.control}
+                    name="billing_tag"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t.channelForm.billingTagLabel}</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder={t.channelForm.billingTagPlaceholder}
+                            list="channel-billing-tag-options"
+                            autoComplete="off"
+                            {...field}
+                            value={field.value || ''}
+                          />
+                        </FormControl>
+                        <datalist id="channel-billing-tag-options">
+                          {billingTagOptions.map((tag) => (
+                            <option key={tag} value={tag} />
+                          ))}
+                        </datalist>
+                        <FormDescription>
+                          {t.channelForm.billingTagHint}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </section>
+                <section className={sectionClass}>
+                  <h2 className={headingClass}>
+                    <ShieldCheck />
+                    {zh ? '可用性与检测' : 'Availability and testing'}
+                  </h2>
+                  {(['auto_disabled', 'auto_enabled'] as const).map((name) => (
+                    <FormField
+                      key={name}
+                      control={form.control}
+                      name={name}
+                      render={({ field }) => (
+                        <FormItem className="flex items-center justify-between gap-4 space-y-0">
+                          <div className="space-y-1">
+                            <FormLabel>
+                              {name === 'auto_disabled'
+                                ? zh
+                                  ? '自动禁用'
+                                  : 'Auto-disable'
+                                : zh
+                                ? '自动恢复'
+                                : 'Auto-enable'}
+                            </FormLabel>
+                            <FormDescription>
+                              {name === 'auto_disabled'
+                                ? zh
+                                  ? '渠道出现符合禁用条件的错误时自动停用。'
+                                  : 'Disable the channel when a qualifying error occurs.'
+                                : zh
+                                ? '自动禁用的渠道通过定时测试后恢复使用。'
+                                : 'Restore auto-disabled channels after a successful scheduled test.'}
+                            </FormDescription>
                           </div>
-                          <div className="text-[0.8rem] text-muted-foreground">
-                            New models detected by patrol are automatically
-                            added to the channel&apos;s model list.
+                          <FormControl>
+                            <Switch
+                              checked={field.value}
+                              onCheckedChange={field.onChange}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                  ))}
+                  <FormField
+                    control={form.control}
+                    name="test_model"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{zh ? '测试模型' : 'Test model'}</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            value={field.value ?? ''}
+                            placeholder="gpt-4o"
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {zh
+                            ? '定时测试时使用。留空则选择首个支持的模型。'
+                            : 'Scheduled tests default to the first supported model.'}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {['14', '33', '51'].includes(form.watch('type')) && (
+                    <FormField
+                      control={form.control}
+                      name="support_count_tokens"
+                      render={({ field }) => (
+                        <FormItem className="flex flex-row items-center justify-between rounded-lg border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-800 dark:bg-blue-950/30">
+                          <div className="space-y-0.5">
+                            <FormLabel className="text-base">
+                              {zh
+                                ? '支持 Token 计数'
+                                : 'Support token counting'}
+                            </FormLabel>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              {zh
+                                ? '启用前请确认上游支持 /v1/messages/count_tokens 请求。'
+                                : 'Make sure the upstream supports /v1/messages/count_tokens.'}
+                            </div>
                           </div>
-                        </div>
-                        <Checkbox
-                          checked={upstreamAutoSyncEnabled}
-                          onCheckedChange={(v) =>
-                            setUpstreamAutoSyncEnabled(!!v)
-                          }
-                          className="data-[state=checked]:border-indigo-500 data-[state=checked]:bg-indigo-500"
-                        />
-                      </div>
-
-                      {/* 自动删除已移除模型 */}
-                      <div className="flex flex-row items-center justify-between rounded-lg border border-indigo-200 bg-white p-4 dark:border-indigo-700 dark:bg-gray-800">
-                        <div className="space-y-0.5">
-                          <div className="text-base font-medium text-gray-700 dark:text-gray-300">
-                            Auto-remove deprecated models
-                          </div>
-                          <div className="text-[0.8rem] text-muted-foreground">
-                            Models no longer provided upstream are automatically
-                            removed from the channel&apos;s model list.
-                          </div>
-                        </div>
-                        <Checkbox
-                          checked={upstreamAutoDeleteEnabled}
-                          onCheckedChange={(v) =>
-                            setUpstreamAutoDeleteEnabled(!!v)
-                          }
-                          className="data-[state=checked]:border-red-400 data-[state=checked]:bg-red-400"
-                        />
-                      </div>
-                    </div>
+                          <FormControl>
+                            <Checkbox
+                              checked={field.value}
+                              onCheckedChange={field.onChange}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
                   )}
 
-                  {/* 手动检测 - 仅编辑模式 */}
-                  {channelId && channelId !== 'create' && (
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-3">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={isDetecting}
-                          onClick={handleDetectUpstream}
-                          className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-600 dark:text-indigo-300"
-                        >
-                          {isDetecting ? 'Scanning...' : '🔍 Scan now'}
-                        </Button>
-                        {upstreamDetectResult?.lastCheckTime ? (
-                          <span className="text-xs text-muted-foreground">
-                            Last scanned:
-                            {new Date(
-                              upstreamDetectResult.lastCheckTime * 1000
-                            ).toLocaleString()}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {/* 检测结果展示 */}
-                      {upstreamDetectResult &&
-                        (upstreamDetectResult.addModels.length > 0 ||
-                          upstreamDetectResult.removeModels.length > 0) && (
-                          <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 dark:border-yellow-700 dark:bg-yellow-950/40">
-                            <div className="mb-3 font-medium text-yellow-800 dark:text-yellow-200">
-                              Pending changes
+                  {['14', '33', '48', '51'].includes(form.watch('type')) && (
+                    <FormField
+                      control={form.control}
+                      name="beta_filter_mode"
+                      render={({ field }) => (
+                        <FormItem className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+                          <div className="space-y-0.5">
+                            <FormLabel className="text-base">
+                              {zh
+                                ? 'Beta 标记过滤模式'
+                                : 'Beta flag filter mode'}
+                            </FormLabel>
+                            <div className="text-[0.8rem] text-muted-foreground">
+                              Filter incompatible beta flags from clients to
+                              prevent 400 errors from upstream.
                             </div>
-                            <div className="space-y-3">
-                              {upstreamDetectResult.addModels.length > 0 && (
-                                <div>
-                                  <div className="mb-1 flex items-center justify-between">
-                                    <span className="text-sm font-medium text-green-700 dark:text-green-400">
-                                      ➕ New models (
-                                      {upstreamDetectResult.addModels.length})
-                                    </span>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      disabled={isApplyingUpstream}
-                                      onClick={() =>
-                                        handleApplyUpstream(
-                                          upstreamDetectResult.addModels,
-                                          [],
-                                          []
-                                        )
-                                      }
-                                      className="h-6 border-green-300 px-2 text-xs text-green-700 hover:bg-green-50 dark:border-green-600 dark:text-green-300"
-                                    >
-                                      Add all
-                                    </Button>
-                                  </div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {upstreamDetectResult.addModels
-                                      .slice(0, 12)
-                                      .map((m) => (
-                                        <span
-                                          key={m}
-                                          className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-900 dark:text-green-200"
-                                        >
-                                          {m}
-                                        </span>
-                                      ))}
-                                    {upstreamDetectResult.addModels.length >
-                                      12 && (
-                                      <span className="text-xs text-muted-foreground">
-                                        +
-                                        {upstreamDetectResult.addModels.length -
-                                          12}{' '}
-                                        more
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                              {upstreamDetectResult.removeModels.length > 0 && (
-                                <div>
-                                  <div className="mb-1 flex items-center justify-between">
-                                    <span className="text-sm font-medium text-red-600 dark:text-red-400">
-                                      ➖ Models to remove (
-                                      {upstreamDetectResult.removeModels.length}
-                                      )
-                                    </span>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      disabled={isApplyingUpstream}
-                                      onClick={() =>
-                                        handleApplyUpstream(
-                                          [],
-                                          upstreamDetectResult.removeModels,
-                                          []
-                                        )
-                                      }
-                                      className="h-6 border-red-300 px-2 text-xs text-red-600 hover:bg-red-50 dark:border-red-600 dark:text-red-400"
-                                    >
-                                      Remove all
-                                    </Button>
-                                  </div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {upstreamDetectResult.removeModels
-                                      .slice(0, 12)
-                                      .map((m) => (
-                                        <span
-                                          key={m}
-                                          className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900 dark:text-red-300"
-                                        >
-                                          {m}
-                                        </span>
-                                      ))}
-                                    {upstreamDetectResult.removeModels.length >
-                                      12 && (
-                                      <span className="text-xs text-muted-foreground">
-                                        +
-                                        {upstreamDetectResult.removeModels
-                                          .length - 12}{' '}
-                                        more
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                              {upstreamDetectResult.addModels.length > 0 &&
-                                upstreamDetectResult.removeModels.length >
-                                  0 && (
+                          </div>
+                          <FormControl>
+                            <Select
+                              value={field.value || ''}
+                              onValueChange={field.onChange}
+                            >
+                              <SelectTrigger>
+                                <SelectValue
+                                  placeholder={
+                                    zh
+                                      ? '不过滤（透传）'
+                                      : 'No filter (pass through)'
+                                  }
+                                />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">
+                                  {zh
+                                    ? '不过滤（透传）'
+                                    : 'No filter (pass through)'}
+                                </SelectItem>
+                                <SelectItem value="bedrock">
+                                  {zh
+                                    ? '兼容 AWS Bedrock'
+                                    : 'Filter for AWS Bedrock compatibility'}
+                                </SelectItem>
+                                <SelectItem value="vertex">
+                                  {zh
+                                    ? '兼容 Vertex AI'
+                                    : 'Filter for Vertex AI compatibility'}
+                                </SelectItem>
+                                <SelectItem value="bedrock_vertex">
+                                  {zh
+                                    ? '兼容 Bedrock 和 Vertex AI（最严格）'
+                                    : 'Bedrock + Vertex AI compatible (strictest)'}
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                </section>
+              </div>
+            </TabsContent>
+            <TabsContent
+              forceMount
+              value="patrol"
+              className="data-[state=inactive]:hidden"
+            >
+              <section className={sectionClass}>
+                <h2 className={headingClass} id="channel-patrol">
+                  <Radio />
+                  {zh ? '上游模型巡检' : 'Upstream model checks'}
+                </h2>
+                {[
+                  {
+                    label: zh ? '开启上游巡检' : 'Enable upstream checks',
+                    description: zh
+                      ? '定期检查上游新增或移除的模型。'
+                      : 'Periodically check the upstream for added and removed models.',
+                    checked: upstreamCheckEnabled,
+                    change: setUpstreamCheckEnabled
+                  },
+                  {
+                    label: zh ? '自动添加新模型' : 'Auto-sync new models',
+                    description: zh
+                      ? '将新发现的模型添加到本渠道。'
+                      : 'Add newly detected models to this channel.',
+                    checked: upstreamAutoSyncEnabled,
+                    change: setUpstreamAutoSyncEnabled
+                  },
+                  {
+                    label: zh
+                      ? '自动移除下线模型'
+                      : 'Auto-remove discontinued models',
+                    description: zh
+                      ? '从本渠道移除上游不再提供的模型。'
+                      : 'Remove models no longer offered by the upstream.',
+                    checked: upstreamAutoDeleteEnabled,
+                    change: setUpstreamAutoDeleteEnabled
+                  }
+                ]
+                  .slice(0, upstreamCheckEnabled ? 3 : 1)
+                  .map((item) => (
+                    <label
+                      key={item.label}
+                      className="flex cursor-pointer items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <span className="text-sm font-medium">
+                          {item.label}
+                        </span>
+                        <p className="text-muted-foreground">
+                          {item.description}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={item.checked}
+                        onCheckedChange={item.change}
+                        aria-label={item.label}
+                      />
+                    </label>
+                  ))}
+                {/* 手动检测 - 仅编辑模式 */}
+                {channelId && channelId !== 'create' && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isDetecting}
+                        onClick={handleDetectUpstream}
+                        className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-600 dark:text-indigo-300"
+                      >
+                        {isDetecting
+                          ? zh
+                            ? '检测中…'
+                            : 'Scanning...'
+                          : zh
+                          ? '立即检测'
+                          : 'Scan now'}
+                      </Button>
+                      {upstreamDetectResult?.lastCheckTime ? (
+                        <span className="text-xs text-muted-foreground">
+                          Last scanned:
+                          {new Date(
+                            upstreamDetectResult.lastCheckTime * 1000
+                          ).toLocaleString()}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* 检测结果展示 */}
+                    {upstreamDetectResult &&
+                      (upstreamDetectResult.addModels.length > 0 ||
+                        upstreamDetectResult.removeModels.length > 0) && (
+                        <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 dark:border-yellow-700 dark:bg-yellow-950/40">
+                          <div className="mb-3 font-medium text-yellow-800 dark:text-yellow-200">
+                            Pending changes
+                          </div>
+                          <div className="space-y-3">
+                            {upstreamDetectResult.addModels.length > 0 && (
+                              <div>
+                                <div className="mb-1 flex items-center justify-between">
+                                  <span className="text-sm font-medium text-green-700 dark:text-green-400">
+                                    ➕ New models (
+                                    {upstreamDetectResult.addModels.length})
+                                  </span>
                                   <Button
                                     type="button"
                                     size="sm"
+                                    variant="outline"
                                     disabled={isApplyingUpstream}
                                     onClick={() =>
                                       handleApplyUpstream(
                                         upstreamDetectResult.addModels,
+                                        [],
+                                        []
+                                      )
+                                    }
+                                    className="h-6 border-green-300 px-2 text-xs text-green-700 hover:bg-green-50 dark:border-green-600 dark:text-green-300"
+                                  >
+                                    {zh ? '全部添加' : 'Add all'}
+                                  </Button>
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                  {upstreamDetectResult.addModels
+                                    .slice(0, 12)
+                                    .map((m) => (
+                                      <span
+                                        key={m}
+                                        className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-900 dark:text-green-200"
+                                      >
+                                        {m}
+                                      </span>
+                                    ))}
+                                  {upstreamDetectResult.addModels.length >
+                                    12 && (
+                                    <span className="text-xs text-muted-foreground">
+                                      +
+                                      {upstreamDetectResult.addModels.length -
+                                        12}{' '}
+                                      more
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            {upstreamDetectResult.removeModels.length > 0 && (
+                              <div>
+                                <div className="mb-1 flex items-center justify-between">
+                                  <span className="text-sm font-medium text-red-600 dark:text-red-400">
+                                    {zh ? '待移除模型' : 'Models to remove'} (
+                                    {upstreamDetectResult.removeModels.length})
+                                  </span>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isApplyingUpstream}
+                                    onClick={() =>
+                                      handleApplyUpstream(
+                                        [],
                                         upstreamDetectResult.removeModels,
                                         []
                                       )
                                     }
-                                    className="bg-indigo-600 text-white hover:bg-indigo-700"
+                                    className="h-6 border-red-300 px-2 text-xs text-red-600 hover:bg-red-50 dark:border-red-600 dark:text-red-400"
                                   >
-                                    {isApplyingUpstream
-                                      ? 'Applying...'
-                                      : '✅ Apply all (add + remove)'}
+                                    {zh ? '全部移除' : 'Remove all'}
                                   </Button>
-                                )}
-                            </div>
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                  {upstreamDetectResult.removeModels
+                                    .slice(0, 12)
+                                    .map((m) => (
+                                      <span
+                                        key={m}
+                                        className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900 dark:text-red-300"
+                                      >
+                                        {m}
+                                      </span>
+                                    ))}
+                                  {upstreamDetectResult.removeModels.length >
+                                    12 && (
+                                    <span className="text-xs text-muted-foreground">
+                                      +
+                                      {upstreamDetectResult.removeModels
+                                        .length - 12}{' '}
+                                      more
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            {upstreamDetectResult.addModels.length > 0 &&
+                              upstreamDetectResult.removeModels.length > 0 && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={isApplyingUpstream}
+                                  onClick={() =>
+                                    handleApplyUpstream(
+                                      upstreamDetectResult.addModels,
+                                      upstreamDetectResult.removeModels,
+                                      []
+                                    )
+                                  }
+                                  className="bg-indigo-600 text-white hover:bg-indigo-700"
+                                >
+                                  {isApplyingUpstream
+                                    ? 'Applying...'
+                                    : zh
+                                    ? '应用全部变更'
+                                    : 'Apply all (add + remove)'}
+                                </Button>
+                              )}
                           </div>
-                        )}
+                        </div>
+                      )}
 
-                      {upstreamDetectResult &&
-                        upstreamDetectResult.addModels.length === 0 &&
-                        upstreamDetectResult.removeModels.length === 0 &&
-                        upstreamDetectResult.lastCheckTime > 0 && (
-                          <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-700 dark:border-green-700 dark:bg-green-950/30 dark:text-green-300">
-                            ✅ Upstream model list is in sync — no changes
-                            detected.
-                          </div>
-                        )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 提交按钮区域 */}
-              <div
-                id="channel-save"
-                className="scroll-mt-20 rounded-xl border bg-card p-4 sm:p-5"
-              >
-                <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-                  <div className="flex gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
-                      onClick={() => window.history.back()}
-                    >
-                      {zh ? '返回列表' : 'Back to list'}
-                    </Button>
+                    {upstreamDetectResult &&
+                      upstreamDetectResult.addModels.length === 0 &&
+                      upstreamDetectResult.removeModels.length === 0 &&
+                      upstreamDetectResult.lastCheckTime > 0 && (
+                        <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-700 dark:border-green-700 dark:bg-green-950/30 dark:text-green-300">
+                          {zh
+                            ? '模型列表已与上游同步'
+                            : 'Model list is up to date.'}
+                        </div>
+                      )}
                   </div>
-
-                  <div className="flex items-center gap-4">
-                    {isSubmitting && (
-                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                        <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-gray-600 dark:border-gray-400"></div>
-                        <span>
-                          {form.watch('batch_create') && batchProgress.total > 0
-                            ? `Batch creating... (${batchProgress.current}/${batchProgress.total})`
-                            : 'Processing...'}
-                        </span>
-                      </div>
-                    )}
-
-                    <Button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="bg-gray-900 px-8 py-2 font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200"
-                    >
-                      {isSubmitting
-                        ? form.watch('batch_create') && batchProgress.total > 0
-                          ? `Creating... (${batchProgress.current}/${batchProgress.total})`
-                          : 'Submitting...'
-                        : channelId !== 'create'
-                        ? 'Update channel'
-                        : form.watch('batch_create')
-                        ? 'Start batch create'
-                        : 'Create channel'}
-                    </Button>
-                  </div>
-                </div>
-
-                {/* 表单状态提示 */}
-                <div className="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700">
-                  <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-3">
-                    <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                      <span>ℹ️</span>
-                      <span>
-                        {channelId !== 'create' ? 'Edit mode' : 'Create mode'}
-                        {form.watch('batch_create') && ' - Batch create'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                      <span>✓</span>
-                      <span>Auto-save configuration</span>{' '}
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                      <span>🔒</span>
-                      <span>Security verified</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </form>
-          </Form>
-        </CardContent>
-      </Card>
-
+                )}
+              </section>
+            </TabsContent>
+          </Tabs>
+        </form>
+      </Form>
       {/* 获取上游模型列表弹窗 */}
       <ModelSelectModal
         open={modelSelectModalOpen}

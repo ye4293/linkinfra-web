@@ -1,66 +1,33 @@
 'use client';
 
+import { useCallback, useEffect, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQueryStates } from 'nuqs';
 import { searchParams } from '@/lib/searchparams';
-import { useQueryState } from 'nuqs';
-import { useCallback, useMemo } from 'react';
 
-export const STATUS_OPTIONS = [
-  { value: '1', label: 'Enabled' },
-  { value: '2', label: 'Disabled' },
-  { value: '3', label: 'Auto-disabled' }
-];
+const { q, status, type, page, limit } = searchParams;
+const filters = { q, status, type, page, limit };
 
 export function useTableFilters() {
-  const [searchQuery, setSearchQuery] = useQueryState(
-    'q',
-    searchParams.q
-      .withOptions({ shallow: false }) // 移除防抖，现在使用手动搜索
-      .withDefault('')
-  );
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  // The server page owns the result and all counts. Change page and filters
+  // together so a filter never requests the previous page first.
+  const [query, update] = useQueryStates(filters, {
+    shallow: false,
+    clearOnDefault: true,
+    startTransition
+  });
+  const refresh = useCallback(() => {
+    startTransition(() => router.refresh());
+  }, [router]);
 
-  const [statusFilter, setStatusFilter] = useQueryState(
-    'status',
-    searchParams.status.withOptions({ shallow: false }).withDefault('')
-  );
+  useEffect(() => {
+    if (sessionStorage.getItem('channel_list_refresh')) {
+      sessionStorage.removeItem('channel_list_refresh');
+      refresh();
+    }
+  }, [refresh]);
 
-  const [typeFilter, setTypeFilter] = useQueryState(
-    'type',
-    searchParams.type.withOptions({ shallow: false }).withDefault('')
-  );
-
-  const [page, setPage] = useQueryState(
-    'page',
-    searchParams.page.withOptions({ shallow: false }).withDefault(1) // 添加immediate选项
-  );
-
-  const [pageSize, setPageSize] = useQueryState(
-    'limit',
-    searchParams.limit.withOptions({ shallow: false }).withDefault(10) // 添加immediate选项
-  );
-
-  const resetFilters = useCallback(() => {
-    setSearchQuery(null);
-    setStatusFilter(null);
-    setTypeFilter(null);
-    setPage(1);
-  }, [setSearchQuery, setStatusFilter, setTypeFilter, setPage]);
-
-  const isAnyFilterActive = useMemo(() => {
-    return !!searchQuery || !!statusFilter || !!typeFilter;
-  }, [searchQuery, statusFilter, typeFilter]);
-
-  return {
-    searchQuery,
-    setSearchQuery,
-    statusFilter,
-    setStatusFilter,
-    typeFilter,
-    setTypeFilter,
-    page,
-    setPage,
-    pageSize,
-    setPageSize,
-    resetFilters,
-    isAnyFilterActive
-  };
+  return { query, update, pending, refresh };
 }

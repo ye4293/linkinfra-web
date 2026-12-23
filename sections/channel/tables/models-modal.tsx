@@ -4,10 +4,10 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
-  DialogTitle,
-  DialogFooter
+  DialogTitle
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useLocale } from '@/components/providers/locale-provider';
 import { Channel } from '@/lib/types/channel';
 import { useEffect, useState, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -66,6 +66,7 @@ const MobileModelRow = ({
   onSelect: (checked: boolean) => void;
   onTest: () => void;
 }) => {
+  const zh = useLocale().lang === 'zh';
   const getStatusBadge = () => {
     if (model.testStatus === 'testing') {
       return (
@@ -73,7 +74,7 @@ const MobileModelRow = ({
           variant="outline"
           className="animate-pulse border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300"
         >
-          Testing...
+          {zh ? '测试中…' : 'Testing...'}
         </Badge>
       );
     }
@@ -83,7 +84,7 @@ const MobileModelRow = ({
           variant="outline"
           className="border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300"
         >
-          Passed
+          {zh ? '通过' : 'Passed'}
         </Badge>
       );
     }
@@ -93,11 +94,11 @@ const MobileModelRow = ({
           variant="outline"
           className="border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
         >
-          Failed
+          {zh ? '失败' : 'Failed'}
         </Badge>
       );
     }
-    return <Badge variant="secondary">Not tested</Badge>;
+    return <Badge variant="secondary">{zh ? '未测试' : 'Not tested'}</Badge>;
   };
 
   return (
@@ -132,7 +133,7 @@ const MobileModelRow = ({
           disabled={model.testStatus === 'testing'}
           className="h-7 px-2 text-xs"
         >
-          Test
+          {zh ? '测试' : 'Test'}
         </Button>
       </div>
     </div>
@@ -144,6 +145,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
   onClose,
   channel
 }) => {
+  const zh = useLocale().lang === 'zh';
   const [loading, setLoading] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
   const [search, setSearch] = useState('');
@@ -174,7 +176,6 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
             toast.error(data.message || 'Failed to load model list.');
           }
         } catch (error) {
-          console.error(error);
           toast.error('Failed to load model list.');
         } finally {
           setLoading(false);
@@ -212,11 +213,8 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
       if (!res.ok) throw new Error(res.statusText);
       const result = await res.json();
 
-      let serverTime = localTime;
-      if (result.message && typeof result.message === 'string') {
-        const match = result.message.match(/took ([\d.]+)s/);
-        if (match) serverTime = parseFloat(match[1]);
-      }
+      const serverTime =
+        typeof result.time === 'number' ? result.time : localTime;
 
       if (result.success) {
         setModels((prev) =>
@@ -226,7 +224,11 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
               : m
           )
         );
-        toast.success(result.message || `Model ${modelName} passed.`);
+        toast.success(
+          zh
+            ? modelName + ' 测试通过'
+            : result.message || `Model ${modelName} passed.`
+        );
       } else {
         throw new Error(result.message);
       }
@@ -248,7 +250,11 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
 
   const onBatchTest = async () => {
     if (selectedModels.length === 0) return;
-    toast.info(`Starting batch test for ${selectedModels.length} models...`);
+    toast.info(
+      zh
+        ? '开始测试 ' + selectedModels.length + ' 个模型'
+        : `Starting batch test for ${selectedModels.length} models...`
+    );
     for (const model of selectedModels) {
       await testModel(model.id);
     }
@@ -295,7 +301,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
     if (selectedModels.length === 0) return;
     const text = selectedModels.map((m) => m.id).join('\n');
     navigator.clipboard.writeText(text);
-    toast.success('Selected model names copied.');
+    toast.success(zh ? '已复制模型名称' : 'Selected model names copied.');
   };
 
   const handleSelectSuccessful = () => {
@@ -307,7 +313,11 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
       if (!newSelected.some((s) => s.id === m.id)) newSelected.push(m);
     });
     setSelectedModels(newSelected);
-    toast.success(`${successModels.length} passed models selected.`);
+    toast.success(
+      zh
+        ? '已选中 ' + successModels.length + ' 个通过测试的模型'
+        : `${successModels.length} passed models selected.`
+    );
   };
 
   return (
@@ -318,13 +328,13 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
       */}
       <DialogContent className="fixed left-[50%] top-[50%] z-50 flex max-h-[85vh] w-[90vw] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col gap-0 rounded-lg border bg-background p-0 shadow-lg duration-200 sm:w-full">
         {/* Header */}
-        <DialogHeader className="flex flex-shrink-0 flex-row items-center justify-between border-b px-4 py-3 pr-12 sm:pr-6">
-          <div className="flex items-center gap-2">
-            <DialogTitle className="text-base font-semibold">
-              Model test — {channel.name}
+        <DialogHeader className="flex flex-shrink-0 flex-row items-center justify-between border-b px-4 py-3 pr-12">
+          <div className="flex min-w-0 items-center gap-2">
+            <DialogTitle className="truncate text-base font-semibold">
+              {zh ? '模型测试' : 'Model test'} · {channel.name}
             </DialogTitle>
-            <Badge variant="secondary" className="h-5 px-1.5 text-xs">
-              {models.length} models
+            <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-xs">
+              {models.length} {zh ? '个模型' : 'models'}
             </Badge>
           </div>
         </DialogHeader>
@@ -335,7 +345,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
             <div className="relative flex-1">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search..."
+                placeholder={zh ? '搜索模型' : 'Search...'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="h-9 bg-background pl-9 text-sm"
@@ -356,11 +366,12 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                     disabled={selectedModels.length === 0}
                   >
                     <Copy className="mr-2 h-4 w-4" />
-                    Copy selected ({selectedModels.length})
+                    {zh ? '复制已选' : 'Copy selected'} ({selectedModels.length}
+                    )
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleSelectSuccessful}>
                     <CheckCircle2 className="mr-2 h-4 w-4" />
-                    Select passed models
+                    {zh ? '选择测试通过的模型' : 'Select passed models'}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -375,7 +386,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                 disabled={selectedModels.length === 0}
               >
                 <Copy className="mr-2 h-4 w-4" />
-                Copy selected
+                {zh ? '复制已选' : 'Copy selected'}
               </Button>
               <Button
                 variant="outline"
@@ -383,7 +394,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                 onClick={handleSelectSuccessful}
               >
                 <CheckCircle2 className="mr-2 h-4 w-4" />
-                Select passed
+                {zh ? '选择测试通过的模型' : 'Select passed'}
               </Button>
             </div>
           </div>
@@ -400,31 +411,37 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                 htmlFor="select-all-page"
                 className="text-sm text-muted-foreground"
               >
-                Select all on this page
+                {zh ? '全选本页' : 'Select all on this page'}
               </label>
             </div>
             {selectedModels.length > 0 && (
               <span className="text-sm font-medium text-primary">
-                {selectedModels.length} selected
+                {zh
+                  ? '已选 ' + selectedModels.length
+                  : selectedModels.length + ' selected'}
               </span>
             )}
           </div>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto bg-background">
+        <div className="min-h-24 flex-1 overflow-y-auto bg-background">
           {loading ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
               <RotateCw className="h-8 w-8 animate-spin" />
-              <p className="text-sm">Loading...</p>
+              <p className="text-sm">{zh ? '加载中…' : 'Loading...'}</p>
             </div>
           ) : models.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
-              <p className="text-sm">No models available.</p>
+              <p className="text-sm">
+                {zh ? '暂无可用模型' : 'No models available.'}
+              </p>
             </div>
           ) : paginatedModels.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
-              <p className="text-sm">No matching models found.</p>
+              <p className="text-sm">
+                {zh ? '没有匹配的模型' : 'No matching models found.'}
+              </p>
             </div>
           ) : (
             <>
@@ -433,8 +450,10 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                 {/* 移动端表头 */}
                 <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground">
                   <div className="w-4 shrink-0"></div>
-                  <div className="flex-1">Model</div>
-                  <div className="shrink-0 text-right">Status / Actions</div>
+                  <div className="flex-1">{zh ? '模型' : 'Model'}</div>
+                  <div className="shrink-0 text-right">
+                    {zh ? '状态 / 操作' : 'Status / Actions'}
+                  </div>
                 </div>
                 {paginatedModels.map((model) => (
                   <MobileModelRow
@@ -455,15 +474,15 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                       <TableHead className="w-[40px] text-center">
                         {/* Checkbox managed in toolbar for simplicity, or we can add back here */}
                       </TableHead>
-                      <TableHead>Model name</TableHead>
+                      <TableHead>{zh ? '模型名称' : 'Model name'}</TableHead>
                       <TableHead className="w-[100px] text-center">
-                        Status
+                        {zh ? '状态' : 'Status'}
                       </TableHead>
                       <TableHead className="w-[100px] text-center">
-                        Response time
+                        {zh ? '响应时间' : 'Response time'}
                       </TableHead>
                       <TableHead className="w-[80px] text-center">
-                        Actions
+                        {zh ? '操作' : 'Actions'}
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -492,24 +511,26 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                               variant="outline"
                               className="animate-pulse border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300"
                             >
-                              Testing...
+                              {zh ? '测试中…' : 'Testing...'}
                             </Badge>
                           ) : model.testStatus === 'success' ? (
                             <Badge
                               variant="outline"
                               className="border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300"
                             >
-                              Passed
+                              {zh ? '通过' : 'Passed'}
                             </Badge>
                           ) : model.testStatus === 'failed' ? (
                             <Badge
                               variant="outline"
                               className="border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
                             >
-                              Failed
+                              {zh ? '失败' : 'Failed'}
                             </Badge>
                           ) : (
-                            <Badge variant="secondary">Untested</Badge>
+                            <Badge variant="secondary">
+                              {zh ? '未测试' : 'Untested'}
+                            </Badge>
                           )}
                         </TableCell>
                         <TableCell className="text-center font-mono text-sm">
@@ -524,7 +545,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                             onClick={() => testModel(model.id)}
                             disabled={model.testStatus === 'testing'}
                           >
-                            Test
+                            {zh ? '测试' : 'Test'}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -537,7 +558,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="pb-safe flex flex-shrink-0 items-center justify-between border-t bg-background p-3">
+        <div className="pb-safe flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-background p-3">
           {/* Pagination Controls */}
           <div className="flex items-center gap-1">
             <Button
@@ -567,11 +588,11 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
             {selectedModels.length > 0 && (
               <Button onClick={onBatchTest} className="h-9 px-4">
                 <Play className="mr-2 h-4 w-4" />
-                Test ({selectedModels.length})
+                {zh ? '测试' : 'Test'} ({selectedModels.length})
               </Button>
             )}
             <Button variant="secondary" onClick={onClose} className="h-9">
-              Close
+              {zh ? '关闭' : 'Close'}
             </Button>
           </div>
         </div>

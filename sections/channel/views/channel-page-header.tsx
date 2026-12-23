@@ -1,10 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { badgeVariants } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
-import { Plus, Settings2 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem
+} from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
+
+import { Plus, Settings2, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale } from '@/components/providers/locale-provider';
 
@@ -12,7 +17,7 @@ export default function ChannelPageHeader({
   total,
   canEditSettings
 }: {
-  total: number;
+  total?: number;
   canEditSettings: boolean;
 }) {
   const { t } = useLocale();
@@ -40,63 +45,69 @@ export default function ChannelPageHeader({
     return () => controller.abort();
   }, []);
 
-  const settingsLinkClass = cn(
-    badgeVariants({ variant: 'outline' }),
-    'shrink-0 gap-1.5 rounded-full hover:bg-accent'
-  );
-
+  const labels = t.channelPage;
   return (
-    <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-2xl font-semibold tracking-tight">
-            {t.channelPage.title}{' '}
-            <span className="ml-1 rounded-md bg-muted px-2 py-1 align-middle text-sm font-medium tabular-nums text-muted-foreground">
-              {total}
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
+          {labels.title}
+          {total !== undefined && (
+            <span className="rounded-md bg-primary/10 px-2 py-0.5 text-sm font-medium tabular-nums text-primary">
+              {total.toLocaleString()}
             </span>
-          </h2>
-          {canEditSettings ? (
-            <>
-              <Link
-                href="/dashboard/setting#retry-count"
-                className={settingsLinkClass}
-                title={t.channelPage.retrySettings}
-              >
-                {t.channelPage.maxRetries}: {retryTimes ?? '—'}
-                <Settings2 className="h-3 w-3" aria-hidden="true" />
-              </Link>
-              <Link
-                href="/dashboard/setting#retry-keywords"
-                className={settingsLinkClass}
-              >
-                {t.channelPage.retryKeywords}
-                <Settings2 className="h-3 w-3" aria-hidden="true" />
-              </Link>
-            </>
-          ) : retryTimes !== null ? (
-            <span
-              className={cn(
-                badgeVariants({ variant: 'outline' }),
-                'rounded-full'
-              )}
-            >
-              {t.channelPage.maxRetries}: {retryTimes}
-            </span>
-          ) : null}
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t.channelPage.description}
+          )}
+        </h1>
+        <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+          {labels.description}
         </p>
       </div>
-      <Link
-        href="/dashboard/channel/create"
-        className={cn(
-          buttonVariants({ variant: 'default' }),
-          'w-full shrink-0 sm:w-auto'
+      <div className="flex items-center gap-2">
+        {canEditSettings ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                className="gap-2 px-2.5"
+                aria-label={labels.retrySettings}
+              >
+                <Settings2 className="size-4" />
+                <span className="hidden sm:inline">{labels.retrySettings}</span>
+                <ChevronDown className="hidden size-3.5 text-muted-foreground sm:block" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem asChild>
+                <Link
+                  className="justify-between"
+                  href="/dashboard/setting#retry-count"
+                >
+                  {labels.maxRetries}
+                  <span className="tabular-nums text-muted-foreground">
+                    {retryTimes ?? '—'}
+                  </span>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/dashboard/setting#retry-keywords">
+                  {labels.retryKeywords}
+                </Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          retryTimes !== null && (
+            <span className="text-xs text-muted-foreground">
+              {labels.maxRetries} {retryTimes}
+            </span>
+          )
         )}
-      >
-        <Plus className="mr-2 h-4 w-4" /> {t.channelPage.addNew}
-      </Link>
-    </div>
+        <Button asChild className="gap-1.5 px-3">
+          <Link href="/dashboard/channel/create">
+            <Plus className="size-4" />
+            {labels.addNew}
+          </Link>
+        </Button>
+      </div>
+    </header>
   );
 }

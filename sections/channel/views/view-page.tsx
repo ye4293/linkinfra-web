@@ -1,23 +1,29 @@
+'use client';
+
+import { useParams } from 'next/navigation';
 import PageContainer from '@/components/layout/page-container';
 import { Breadcrumbs } from '@/components/breadcrumbs';
-// import { ScrollArea } from '@/components/ui/scroll-area';
+import { useLocale } from '@/components/providers/locale-provider';
 import ChannelForm from '../channel-form';
 
-const breadcrumbItems = [
-  { title: 'Dashboard', link: '/dashboard' },
-  { title: 'Channel', link: '/dashboard/channel' },
-  { title: 'Create', link: '/dashboard/channel/create' }
-];
-
 export default function ChannelViewPage() {
+  const { channelId } = useParams();
+  const zh = useLocale().lang === 'zh';
   return (
-    <PageContainer scrollable>
-      {/* <ScrollArea className="h-full"> */}
-      <div className="flex-1 space-y-4">
-        <Breadcrumbs items={breadcrumbItems} />
+    <PageContainer scrollable={false}>
+      <div className="mx-auto max-w-6xl px-1 py-2 md:p-0">
+        <Breadcrumbs
+          items={[
+            { title: 'Dashboard', link: '/dashboard' },
+            { title: 'Channel', link: '/dashboard/channel' },
+            {
+              title: channelId === 'create' ? 'Create' : zh ? '编辑' : 'Edit',
+              link: '/dashboard/channel/' + channelId
+            }
+          ]}
+        />
         <ChannelForm />
       </div>
-      {/* </ScrollArea> */}
     </PageContainer>
   );
 }
