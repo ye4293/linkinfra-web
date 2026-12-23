@@ -7,8 +7,10 @@ export interface ChannelForm {
   type: number;
   /** API key */
   key: string;
-  /** Proxy */
+  /** Upstream base URL */
   base_url: string;
+  /** 渠道出站代理，保存到 config.proxy */
+  proxy?: string;
   /** Other */
   other: string;
 
@@ -35,8 +37,9 @@ export interface Channel {
   type?: number;
   /** API key */
   key?: string;
-  /** Proxy */
+  /** Upstream base URL */
   base_url?: string;
+  config?: string;
   /** Other */
   other?: string;
   /** Model redirect */

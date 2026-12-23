@@ -29,6 +29,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FileUploader } from '@/components/file-uploader';
 import { Channel } from '@/lib/types/channel';
+import { isChannelProxy } from '@/lib/channel-proxy';
 import { useLocale } from '@/components/providers/locale-provider';
 import {
   BILLING_TAG_INPUT_PATTERN,
@@ -49,7 +50,7 @@ const classificationName = z
   )
   .optional();
 
-const formSchema = z
+const createFormSchema = (zh: boolean) => z
   .object({
     type: z.string().min(1, {
       message: 'Type is required.'
@@ -80,6 +81,12 @@ const formSchema = z
     // }),
 
     base_url: z.string().optional(),
+    proxy: z.string().trim().refine(
+      isChannelProxy,
+      zh
+        ? '请填写有效的代理地址，不能包含路径、查询参数或片段。'
+        : 'Enter a valid proxy URL without a path, query or fragment.'
+    ),
     other: z.string().optional(),
     region: z.string().optional(),
     provider_group: classificationName,
@@ -174,7 +181,6 @@ interface ParamsOption extends Omit<Channel, 'type'> {
   group?: string;
   groups?: string[];
   models?: string;
-  config?: string;
   priority?: number;
   weight?: number;
   batch_create?: boolean;
@@ -192,6 +198,7 @@ export default function ChannelForm() {
   const { channelId } = useParams();
   const { t, lang } = useLocale();
   const zh = lang === 'zh';
+  const formSchema = React.useMemo(() => createFormSchema(zh), [zh]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -320,6 +327,8 @@ export default function ChannelForm() {
 
   // 获取上游模型列表
   const fetchUpstreamModels = async () => {
+    if (!(await form.trigger('proxy', { shouldFocus: true }))) return;
+    const proxy = form.getValues('proxy').trim();
     setIsFetchingModels(true);
     try {
       let response;
@@ -328,8 +337,12 @@ export default function ChannelForm() {
       const isEditMode = channelId && channelId !== 'create';
 
       if (isEditMode) {
-        // 编辑模式：使用已有渠道ID获取
-        response = await fetch(`/api/channel/fetch_models/${channelId}`);
+        // 预览当前代理，不在 URL 中暴露凭据，也无需重新提交渠道密钥。
+        response = await fetch(`/api/channel/fetch_models/${channelId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ proxy })
+        });
       } else {
         // 新建模式：使用当前表单中的 key 和 base_url
         const key = form.getValues('key');
@@ -348,6 +361,7 @@ export default function ChannelForm() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             base_url: baseUrl,
+            proxy,
             type: parseInt(channelType as string),
             key: key
           })
@@ -367,7 +381,9 @@ export default function ChannelForm() {
         toast.success(`Fetched ${uniqueModels.length} models.`);
       } else {
         const { toast } = await import('sonner');
-        toast.error(data.message || 'Failed to load models.');
+        toast.error(
+          channelError(data) || (zh ? '获取模型失败。' : 'Failed to load models.')
+        );
       }
     } catch (error: any) {
       console.error('Failed to fetch upstream models:', error);
@@ -634,6 +650,7 @@ export default function ChannelForm() {
                 .filter((g: string) => g.trim() !== '') || [],
             key: channelData.key,
             base_url: channelData.base_url,
+            proxy: config.proxy || '',
             other: channelData.other,
             region: config.region || '',
             provider_group: config.provider_group || '',
@@ -764,6 +781,7 @@ export default function ChannelForm() {
       key_selection_mode: 1,
       batch_import_mode: 1,
       base_url: undefined,
+      proxy: '',
       other: undefined,
       region: undefined,
       ak: undefined,
@@ -1178,6 +1196,28 @@ export default function ChannelForm() {
     );
   }
 
+  function channelError(result: {
+    error?: { code?: string; message?: string };
+    code?: string;
+    message?: string;
+  }) {
+    const message = result.error?.message || result.message;
+    if ((result.error?.code || result.code) === 'invalid_channel_proxy') {
+      const error = zh
+        ? '代理地址无效或不允许访问。内网代理需在后端 UPSTREAM_ALLOWED_IPS 中放行对应 IP。'
+        : 'Invalid or blocked proxy. Private IPs must be listed in UPSTREAM_ALLOWED_IPS on the server.';
+      form.setError('proxy', { message: error }, { shouldFocus: true });
+      return error;
+    }
+    return message;
+  }
+
+  async function checkChannelSave(response: Response) {
+    const result = await response.json();
+    if (response.ok && result.success) return;
+    throw new Error(channelError(result) || 'Save failed.');
+  }
+
   async function onSubmit(values: z.infer<typeof formSchema>) {
     console.log('=== 开始提交 ===');
 
@@ -1311,6 +1351,7 @@ export default function ChannelForm() {
 
       const buildConfig = () => {
         const config: any = {};
+        if (values.proxy) config.proxy = values.proxy;
         if (values.provider_group?.trim())
           config.provider_group = values.provider_group.trim();
         if (values.source?.trim()) config.source = values.source.trim();
@@ -1401,11 +1442,7 @@ export default function ChannelForm() {
           credentials: 'include'
         });
 
-        if (!res.ok)
-          throw new Error(`HTTP error: ${res.status} ${res.statusText}`);
-        const result = await res.json();
-        if (!result.success)
-          throw new Error(result.message || 'Create failed.');
+        await checkChannelSave(res);
 
         alert(
           `Aggregate channel "${values.name}" created with ${keys.length} keys.`
@@ -1439,11 +1476,7 @@ export default function ChannelForm() {
             body: JSON.stringify(channelParams),
             credentials: 'include'
           });
-          if (!res.ok)
-            throw new Error(`HTTP error: ${res.status} ${res.statusText}`);
-          const result = await res.json();
-          if (!result.success)
-            throw new Error(result.message || 'Create failed.');
+          await checkChannelSave(res);
           return { success: true, index, key };
         };
 
@@ -1553,11 +1586,7 @@ export default function ChannelForm() {
           credentials: 'include'
         });
 
-        if (!res.ok)
-          throw new Error(`HTTP error: ${res.status} ${res.statusText}`);
-        const result = await res.json();
-        if (!result.success)
-          throw new Error(result.message || 'Unknown error.');
+        await checkChannelSave(res);
 
         // 设置刷新标记，返回后列表页会自动刷新
         sessionStorage.setItem('channel_list_refresh', Date.now().toString());
@@ -1776,6 +1805,34 @@ export default function ChannelForm() {
                                 ))}
                               </div>
                             </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="proxy"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {zh ? '渠道代理（可选）' : 'Channel proxy (optional)'}
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                type="password"
+                                autoComplete="new-password"
+                                spellCheck={false}
+                                placeholder="http://user:pass@host:8080"
+                                className="pr-10"
+                              />
+                            </FormControl>
+                            <FormDescription>
+                              {zh
+                                ? '支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H，留空直连。获取模型时会使用当前填写的代理。'
+                                : 'Supports HTTP, HTTPS, SOCKS5 and SOCKS5H. Leave blank for a direct connection. Model discovery uses the proxy entered here.'}
+                            </FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}
@@ -3499,9 +3556,7 @@ ${type2secretPrompt(form.watch('type'))}`}
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          {['50', '51'].includes(form.watch('type'))
-                            ? 'Base URL'
-                            : 'Agent'}
+                          {zh ? '上游地址（Base URL）' : 'Upstream base URL'}
                         </FormLabel>
                         <FormControl>
                           <Textarea
@@ -3513,7 +3568,7 @@ ${type2secretPrompt(form.watch('type'))}`}
                                 ? 'Default: https://api.typesafe.ai (also accepts /v1 or /v1/systemone).'
                                 : form.watch('type') === '51'
                                 ? 'Default: https://ai-gateway.vercel.sh'
-                                : 'This option is used to make API calls through the proxy station, please enter the proxy address in the format https://domain.com'
+                                : 'https://api.example.com'
                             }
                             {...field}
                           />
