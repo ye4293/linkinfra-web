@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 760" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="edge">
+      <stop stop-color="#edf1ff" stop-opacity=".64"/>
+      <stop offset=".28" stop-color="#a1afbd" stop-opacity=".08"/>
+      <stop offset=".5" stop-color="#a1afbd" stop-opacity=".24"/>
+      <stop offset=".72" stop-color="#a1afbd" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#edf1ff" stop-opacity=".64"/>
+    </linearGradient>
+    <linearGradient id="glass">
+      <stop stop-color="#9eacbf" stop-opacity=".13"/>
+      <stop offset=".26" stop-color="#77879c" stop-opacity=".02"/>
+      <stop offset=".5" stop-color="#77879c" stop-opacity="0"/>
+      <stop offset=".74" stop-color="#77879c" stop-opacity=".02"/>
+      <stop offset="1" stop-color="#9eacbf" stop-opacity=".13"/>
+    </linearGradient>
+    <linearGradient id="thread">
+      <stop stop-color="#ff9456" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#ffc28e" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#ff9456" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#ffa76a" stop-opacity=".7"/>
+      <stop offset=".3" stop-color="#fa7636" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ff7b2b" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dust" width="387" height="301" patternUnits="userSpaceOnUse">
+      <path fill="#dddfe9" d="M27 191h1v1h-1zM80 55h1.5v1.5H80zM209 224h1v1h-1zM280 95h1v1h-1zM375 215h1v1h-1zM148 259h1v1h-1zM244 25h1v1h-1zM357 149h1v1h-1z"/>
+      <path fill="#7e93ac" d="M33 99h1v1h-1zM165 104h1v1h-1zM189 155h2v2h-2zM120 219h1v1h-1zM303 187h1v1h-1zM18 280h2v2h-2zM91 147h1v1h-1zM322 33h1v1h-1zM300 269h1v1h-1z"/>
+    </pattern>
+    <pattern id="mesh" width="216" height="96" patternUnits="userSpaceOnUse">
+      <path d="M0 0L216 96M0 96L216 0" stroke="#c2cedf" stroke-width=".75" stroke-opacity=".1"/>
+      <circle cx="108" cy="48" r="1.65" fill="#bbc7db" opacity=".42"/>
+    </pattern>
+    <path id="plane" d="M760 32Q800 14 840 32L1315 243Q1360 263 1315 283L840 494Q800 512 760 494L285 283Q240 263 285 243Z"/>
+    <g id="layer">
+      <use xlink:href="#plane" y="8" fill="none" stroke="url(#edge)" opacity=".35"/>
+      <use xlink:href="#plane" fill="url(#glass)" stroke="url(#edge)"/>
+      <use xlink:href="#plane" fill="url(#mesh)"/>
+    </g>
+    <g id="spark">
+      <circle r="38" fill="url(#halo)"/>
+      <circle r="4" fill="#ffad6a"/>
+      <circle r="2.5" fill="#fff6e1"/>
+    </g>
+    <g id="pin">
+      <circle r="7" fill="#d1dff7" fill-opacity=".06"/>
+      <circle r="2.5" fill="#e7efff" fill-opacity=".78"/>
+    </g>
+    <g id="wires">
+      <path d="M-40 40L343 210M-40 245L480 476M-40 468L607 756M40 699L485 501M-20 571L457 359M0 326L450 126M125 15L593 223M122 760L262.5 698L262.5 263M111 113V411L0 460M408 12V180" fill="none" stroke="#b8c5d9" stroke-width=".8" opacity=".15"/>
+      <use xlink:href="#pin" x="111" y="107"/>
+      <use xlink:href="#pin" x="408" y="145"/>
+      <use xlink:href="#pin" x="262.5" y="263"/>
+      <use xlink:href="#pin" x="262.5" y="495"/>
+      <use xlink:href="#pin" x="111" y="411"/>
+      <use xlink:href="#pin" x="185" y="634"/>
+      <use xlink:href="#pin" x="402" y="665"/>
+    </g>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#dust)" opacity=".65"/>
+  <use xlink:href="#wires"/>
+  <use xlink:href="#wires" transform="translate(1600) scale(-1 1)" opacity=".8"/>
+  <use xlink:href="#layer" y="232" opacity=".63"/>
+  <use xlink:href="#layer" y="116" opacity=".74"/>
+  <use xlink:href="#layer"/>
+  <g fill="none" stroke="url(#thread)" stroke-width="1.5">
+    <path d="M278 246L502 146"/>
+    <path d="M1116 427L1294 348"/>
+    <path d="M302 523L507 614"/>
+    <path d="M1200 334L1334 275"/>
+    <path d="M-10 240L262.5 361"/>
+    <path d="M1337.5 482L1600 365"/>
+  </g>
+  <use xlink:href="#spark" x="390" y="196"/>
+  <use xlink:href="#spark" x="120" y="298"/>
+  <use xlink:href="#spark" x="405" y="568"/>
+  <use xlink:href="#spark" x="1280" y="299"/>
+  <use xlink:href="#spark" x="1205" y="387"/>
+  <use xlink:href="#spark" x="1450" y="432"/>
+</svg>

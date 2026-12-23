@@ -371,11 +371,98 @@ test('malformed catalog entries, prices and pagination use the error path', asyn
 });
 
 test('plaza groups providers by exact model name and preserves the displayed offer', () => {
-  const first = { model_name: 'claude-opus', provider: 'claude / ccmax', base_input_price: 2 };
+  const first = {
+    model_name: 'claude-opus',
+    provider: 'claude / ccmax',
+    base_input_price: 2
+  };
   const other = { ...first, provider: 'claude / vercel', base_input_price: 4 };
-  const rows = catalog.groupModels([first, other, first, { ...first, model_name: 'claude-opus-mini' }]);
+  const rows = catalog.groupModels([
+    first,
+    other,
+    first,
+    { ...first, model_name: 'claude-opus-mini' }
+  ]);
   assert.equal(rows.length, 2);
   assert.deepEqual([...rows[0].providers], [first.provider, other.provider]);
   assert.equal(rows[0].base_input_price, 2);
   assert.equal(catalog.groupModels([other])[0].base_input_price, 4);
+});
+
+test('homepage keeps the first offer and features different providers before filling gaps', () => {
+  const first = model('opus', {
+    provider: 'Anthropic',
+    source_key: 'direct',
+    channel_discount: 0.5
+  });
+  const extra = model('sonnet', { provider: 'Anthropic' });
+  const alternate = { ...first, provider: 'Azure', source_key: 'azure' };
+  const other = model('gpt', { provider: 'OpenAI' });
+  const grouped = catalog.groupModels([first, extra, alternate, other]);
+  const cards = catalog.showcaseModels(grouped);
+
+  assert.deepEqual(
+    cards.map((m) => m.model_name),
+    ['opus', 'gpt', 'sonnet']
+  );
+  assert.equal(
+    catalog.modelDetailHref(cards[0]),
+    '/model-plaza/opus?source_key=direct'
+  );
+  assert.equal(catalog.modelPrices(cards[0], '').input, 2.5);
+  assert.equal(grouped[1].model_name, 'sonnet');
+  assert.deepEqual(catalog.showcaseModels([]), []);
+});
+
+test('homepage limits its preview to eight models even with a single provider', () => {
+  const rows = Array.from({ length: 12 }, (_, index) =>
+    model('model-' + index)
+  );
+  for (const data of [
+    rows,
+    rows.map((item, i) => ({ ...item, provider: 'provider-' + i }))
+  ]) {
+    assert.deepEqual(
+      catalog
+        .showcaseModels(catalog.groupModels(data))
+        .map((m) => m.model_name),
+      rows.slice(0, 8).map((m) => m.model_name)
+    );
+  }
+});
+
+test('billing filters count distinct IDs after selecting matching offers', () => {
+  const token = model('shared', { provider: 'one' });
+  const fixed = model('shared', { provider: 'two', price_type: 'fixed' });
+  const timed = model('timed', {
+    price_type: 'duration',
+    base_duration_price_per_minute: 0.01
+  });
+  const groups = catalog.modelCollections([token, fixed, timed, token]);
+  assert.deepEqual(
+    Object.values(groups).map((rows) => rows.length),
+    [2, 1, 1, 1]
+  );
+  assert.equal(groups.all[0].provider, 'one');
+  assert.equal(groups.fixed[0].provider, 'two');
+  assert.equal(groups.duration[0].base_duration_price_per_minute, 0.01);
+});
+
+test('quick search prioritizes exact IDs and titles and preserves provider-specific results', () => {
+  const models = [
+    model('claude-opus-5-6'),
+    model('claude-opus-5'),
+    model('claude-opus-5', { provider: 'Azure', source_key: 'azure' })
+  ];
+  for (const query of [' claude-opus-5 ', 'Claude Opus 5']) {
+    const results = catalog.searchModels(models, query);
+    assert.equal(results.length, 2);
+    assert.equal(results[0].model_name, 'claude-opus-5');
+  }
+  assert.equal(catalog.searchModels(models, 'Azure')[0].source_key, 'azure');
+  assert.equal(
+    catalog.searchModels(models, '')[0].model_name,
+    'claude-opus-5-6'
+  );
+  assert.deepEqual(catalog.searchModels(models, 'no-such-model'), []);
 });

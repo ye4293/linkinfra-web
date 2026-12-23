@@ -1,20 +1,29 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useSession } from 'next-auth/react';
 import { apiKeyHref } from '@/lib/api-key-navigation';
 import { docsHref } from '@/lib/public-navigation';
-import { ArrowUpRight, ArrowRight, Layers3, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  Layers3,
+  LayoutGrid,
+  Network,
+  KeyRound,
+  ChartNoAxesColumn,
+  Code2
+} from 'lucide-react';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useSystemConfig } from '@/hooks/use-system-config';
-import { ProviderLogoMark } from '@/sections/model-plaza/components/provider-logo';
+import { ModelShowcase, ProviderNodes } from './model-showcase';
+import { ModelSearch } from './model-search';
 import type { ModelPlazaResponse } from '@/lib/types/model-plaza';
 import {
   fetchCatalog,
   modelTitle,
-  modelEntryKey,
+  modelCollections,
   modelDetailHref
 } from './catalog';
 import { HomeFeatures, HomeSections } from './home-sections';
@@ -53,7 +62,6 @@ export function LandingHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
-  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,150 +87,116 @@ export function LandingHome() {
     };
   }, [reload]);
 
-  const featured = catalog.models[0];
+  const collections = useMemo(
+    () => modelCollections(catalog.models),
+    [catalog.models]
+  );
+  const featured = collections.all[0];
 
   return (
     <div className={s.page} lang={zh ? 'zh-CN' : 'en'}>
       <a href="#main-content" className={s.skip}>
         {c('跳转到主要内容', 'Skip to content')}
       </a>
-      <SiteHeader />
+      <SiteHeader
+        search={
+          <ModelSearch
+            models={catalog.models}
+            loading={loading}
+            error={error}
+          />
+        }
+      />
       <main id="main-content">
-        <div className={s.intro}>
-          <SiteNotice className="mx-4 mt-4 sm:mx-8 lg:mx-12" />
-          <section className={s.hero}>
-            <div className={s.heroCopy}>
-              <Link
-                className={s.announcement}
-                href={featured ? modelDetailHref(featured) : '/model-plaza'}
-              >
-                <span className={s.announcementTag}>
-                  {c('模型精选', 'Featured')}
-                </span>
+        <SiteNotice className={s.notice} />
+        <section className={s.hero} aria-labelledby="home-heading">
+          <div className={s.heroCopy}>
+            <Link
+              className={s.announcement}
+              href={featured ? modelDetailHref(featured) : '/model-plaza'}
+            >
+              <Network size={15} aria-hidden />
+              <span>
                 {featured
-                  ? modelTitle(featured.model_name)
-                  : c('探索平台模型', 'Explore the model catalog')}
-                <ArrowRight size={13} />
+                  ? c('模型精选 · ', 'Featured · ') +
+                    modelTitle(featured.model_name)
+                  : c('AI 模型聚合网关', 'Unified AI gateway')}
+              </span>
+              <ArrowRight size={14} aria-hidden />
+            </Link>
+            <h1 id="home-heading">
+              {c('一个 API', 'One API.')}
+              <br />
+              <span>{c('连接多种模型', 'Many models.')}</span>
+            </h1>
+            <p className={s.heroDescription}>
+              {zh ? (
+                <>
+                  使用 OpenAI SDK，接入文本、图像和<span>语音模型。</span>
+                  <br />
+                  随时切换模型，按实际用量付费。
+                </>
+              ) : (
+                'Use the OpenAI SDK to access text, image, and audio models through one endpoint. Switch models and pay only for what you use.'
+              )}
+            </p>
+            <div className={s.heroButtons}>
+              <Link href={start} className={s.primary}>
+                {c('获取 API Key', 'Get API key')}
+                <ArrowRight size={17} aria-hidden />
               </Link>
-              <h1>
-                {c('连接智能，', 'Connect to intelligence.')}
-                <br />
-                {c('构建新可能。', 'Build what’s next.')}
-              </h1>
-              <p className={s.heroDescription}>
-                {c(
-                  '统一接入多种模型，透明的价格，熟悉的开发体验。',
-                  'Your models, connected. Transparent pricing. A familiar developer experience.'
-                )}
-              </p>
-              <div className={s.heroButtons}>
-                <Link href={start} className={s.primary}>
-                  {c('获取 API Key', 'Get API key')}
-                  <ArrowUpRight size={16} />
-                </Link>
-                <Link href="/model-plaza" className={s.secondary}>
-                  {c('进入模型广场', 'Explore models')}
-                  <ArrowRight size={16} />
-                </Link>
-              </div>
-            </div>
-            <div className={s.stats}>
-              <div>
-                <strong>{loading || error ? '—' : catalog.total}</strong>
-                <p>{c('可用模型', 'Models in the catalog')}</p>
-              </div>
-              <div>
-                <strong>
-                  {loading || error ? '—' : catalog.providers.length}
-                </strong>
-                <p>{c('模型厂商', 'Model providers')}</p>
-              </div>
-              <div>
-                <strong>1</strong>
-                <p>{c('统一 API Key', 'Unified API key')}</p>
-              </div>
-              <div>
-                <strong>{c('按量', 'Pay as you go')}</strong>
-                <p>{c('透明计费', 'Transparent pricing')}</p>
-              </div>
-            </div>
-          </section>
-          <HomeFeatures />
-        </div>
-        <section
-          className={s.showcase}
-          aria-label={c('平台模型展示', 'Model showcase')}
-        >
-          <div className={s.showcaseHeading}>
-            <div>
-              <h2>
-                {c('多种模型，一个入口。', 'Many models. One connection.')}
-              </h2>
-              <p>
-                {c(
-                  '前往模型广场，查看价格与运行指标。',
-                  'Explore pricing and performance in the marketplace.'
-                )}
-              </p>
-            </div>
-            <div className={s.showcaseActions}>
-              <button
-                type="button"
-                onClick={() => setPaused(!paused)}
-                aria-pressed={paused}
-              >
-                {paused
-                  ? c('播放动画', 'Play animation')
-                  : c('暂停动画', 'Pause animation')}
-              </button>
-              <Link href="/model-plaza" className={s.textLink}>
-                {c('进入模型广场', 'Explore models')}
-                <ArrowUpRight size={16} />
+              <Link href="/model-plaza" className={s.secondary}>
+                <LayoutGrid size={16} aria-hidden />
+                {c('探索模型广场', 'Explore models')}
               </Link>
             </div>
+            {error ? (
+              <div className={s.shortcuts}>
+                <Link href={docsHref()}>
+                  <Code2 size={17} />
+                  {c('接入文档', 'API docs')}
+                </Link>
+                <Link href="/getting-started">
+                  <KeyRound size={16} />
+                  {c('新手指引', 'Quickstart')}
+                </Link>
+                <Link href="/rankings">
+                  <ChartNoAxesColumn size={17} />
+                  {c('模型排行', 'Rankings')}
+                </Link>
+              </div>
+            ) : (
+              <dl className={s.stats} aria-busy={loading}>
+                <div>
+                  <dt>{c('可用模型', 'AI models')}</dt>
+                  <dd>
+                    {loading
+                      ? '—'
+                      : collections.all.length.toLocaleString('en-US')}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{c('模型供应商', 'Providers')}</dt>
+                  <dd>{loading ? '—' : catalog.providers.length}</dd>
+                </div>
+                <div>
+                  <dt>{c('统一 API Key', 'Unified API key')}</dt>
+                  <dd>1</dd>
+                </div>
+              </dl>
+            )}
           </div>
-          {loading ? (
-            <p role="status">{c('正在读取模型…', 'Loading models…')}</p>
-          ) : error ? (
-            <div role="alert">
-              {c('暂时无法读取模型', 'Models are temporarily unavailable')}{' '}
-              <button
-                onClick={() => setReload((v) => v + 1)}
-                className={s.textLink}
-              >
-                <RefreshCw size={14} />
-                {c('重试', 'Retry')}
-              </button>
-            </div>
-          ) : catalog.models.length === 0 ? (
-            <p>{c('暂无公开模型', 'No public models yet')}</p>
-          ) : (
-            <div className={s.modelViewport} data-paused={paused}>
-              <div className={s.modelTrack}>
-                {[0, 1].map((copy) => (
-                  <div
-                    key={copy}
-                    className={s.modelStrip}
-                    aria-hidden={copy === 1 ? true : undefined}
-                  >
-                    {catalog.models.slice(0, 10).map((model) => (
-                      <Link
-                        key={modelEntryKey(model)}
-                        tabIndex={copy === 1 ? -1 : undefined}
-                        href={modelDetailHref(model)}
-                        className={s.modelChip}
-                      >
-                        <ProviderLogoMark provider={model.provider} size={24} />
-                        <span>{modelTitle(model.model_name)}</span>
-                        <ArrowUpRight size={14} />
-                      </Link>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <ProviderNodes providers={catalog.providers} />
         </section>
+        <ModelShowcase
+          collections={collections}
+          providers={catalog.providers}
+          group={catalog.groups[0]}
+          loading={loading}
+          error={error}
+          retry={() => setReload((v) => v + 1)}
+        />
+        <HomeFeatures />
         <HomeSections
           sampleModel={
             catalog.models.find((m) => m.price_type === 'ratio')?.model_name ||
@@ -230,65 +204,67 @@ export function LandingHome() {
           }
         />
       </main>
-      <footer className={`${s.container} ${s.footer}`}>
-        <div className={s.footerTop}>
-          <div>
-            <Link href="/" className={s.brand}>
-              <span className={s.brandMark}>
-                <Layers3 size={23} />
-              </span>
-              {brand}
-            </Link>
-            <p>
-              {c(
-                '连接智能，构建新可能。',
-                'Connect to intelligence. Build what’s next.'
-              )}
-            </p>
-          </div>
-          <div>
-            <strong>{c('探索', 'Explore')}</strong>
-            <Link href="/model-plaza">
-              {c('模型与价格', 'Models & pricing')}
-            </Link>
-            <a href="#platform">{c('平台能力', 'Platform')}</a>
-          </div>
-          <div>
-            <strong>{c('开发', 'Build')}</strong>
-            <Link href={docsHref()}>{c('接入文档', 'Documentation')}</Link>
-            <Link href="/dashboard/playground">Playground</Link>
-            <Link href="/getting-started">
-              {c('新手指引', 'Getting started')}
-            </Link>
-          </div>
-          <div>
-            <strong>{c('管理', 'Manage')}</strong>
-            <Link href="/dashboard">{c('控制台', 'Dashboard')}</Link>
-            <Link href="/dashboard/token">API Keys</Link>
-          </div>
-          <div id="contact" className={s.footerContact}>
-            <strong>{c('联系我们', 'Connect')}</strong>
-            {socialLinks.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                className={s.socialLink}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Image src={link.icon} alt="" width={16} height={16} />
-                {link.label}
-              </a>
-            ))}
-          </div>
-        </div>
+      <footer className={s.footer}>
         <NewsletterSignup brand={brand} />
-        <div className={s.footerBottom}>
-          <span>
-            © {new Date().getFullYear()} {brand}. All rights reserved.
-          </span>
+        <div className={s.container}>
+          <div className={s.footerTop}>
+            <div>
+              <Link href="/" className={s.brand}>
+                <span className={s.brandMark}>
+                  <Layers3 size={23} />
+                </span>
+                {brand}
+              </Link>
+              <p>
+                {c(
+                  '连接智能，构建新可能。',
+                  'Connect to intelligence. Build what’s next.'
+                )}
+              </p>
+            </div>
+            <div>
+              <strong>{c('探索', 'Explore')}</strong>
+              <Link href="/model-plaza">
+                {c('模型与价格', 'Models & pricing')}
+              </Link>
+              <a href="#platform">{c('平台能力', 'Platform')}</a>
+            </div>
+            <div>
+              <strong>{c('开发', 'Build')}</strong>
+              <Link href={docsHref()}>{c('接入文档', 'Documentation')}</Link>
+              <Link href="/dashboard/playground">Playground</Link>
+              <Link href="/getting-started">
+                {c('新手指引', 'Getting started')}
+              </Link>
+            </div>
+            <div>
+              <strong>{c('管理', 'Manage')}</strong>
+              <Link href="/dashboard">{c('控制台', 'Dashboard')}</Link>
+              <Link href="/dashboard/token">API Keys</Link>
+            </div>
+            <div id="contact" className={s.footerContact}>
+              <strong>{c('联系我们', 'Connect')}</strong>
+              {socialLinks.map((link) => (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  className={s.socialLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Image src={link.icon} alt="" width={16} height={16} />
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          </div>
+          <div className={s.footerBottom}>
+            <span>
+              © {new Date().getFullYear()} {brand}. All rights reserved.
+            </span>
 
-          <a href="#main-content">{c('回到顶部', 'Back to top')} ↑</a>
+            <a href="#main-content">{c('回到顶部', 'Back to top')} ↑</a>
+          </div>
         </div>
       </footer>
     </div>

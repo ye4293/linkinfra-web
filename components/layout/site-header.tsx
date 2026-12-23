@@ -16,10 +16,12 @@ import s from './site-header.module.css';
 
 export function SiteHeader({
   leading,
+  search,
   children,
   fullWidth = false
 }: {
   leading?: ReactNode;
+  search?: ReactNode;
   children?: ReactNode;
   fullWidth?: boolean;
 }) {
@@ -28,6 +30,7 @@ export function SiteHeader({
   const { data: session } = useSession();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const landing = pathname === '/';
   const zh = lang === 'zh';
   const brand = systemName.trim() || 'LinkInfra';
 
@@ -42,7 +45,7 @@ export function SiteHeader({
   }, [open]);
 
   return (
-    <header className={s.header}>
+    <header className={s.header} data-landing={landing || undefined}>
       <div className={fullWidth ? `${s.inner} ${s.fullWidth}` : s.inner}>
         {leading}
         <Link
@@ -53,6 +56,7 @@ export function SiteHeader({
           <Layers3 size={28} aria-hidden="true" />
           <span>{brand}</span>
         </Link>
+        {search}
         <nav
           className={s.navigation}
           aria-label={zh ? '主导航' : 'Main navigation'}
@@ -75,7 +79,7 @@ export function SiteHeader({
               pathname.startsWith('/dashboard') ? 'page' : undefined
             }
           >
-            Console
+            {landing && zh ? '控制台' : 'Console'}
           </Link>
           <button
             type="button"
@@ -95,7 +99,10 @@ export function SiteHeader({
           className={s.mobile}
           aria-label={zh ? '移动导航' : 'Mobile navigation'}
         >
-          <SiteNavLinks onNavigate={() => setOpen(false)} />
+          <SiteNavLinks
+            includeConsole={!landing}
+            onNavigate={() => setOpen(false)}
+          />
           <Link href="/getting-started" onClick={() => setOpen(false)}>
             {zh ? '新手指引' : 'Getting started'}
           </Link>
