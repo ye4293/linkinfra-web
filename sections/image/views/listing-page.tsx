@@ -1,72 +1,33 @@
-// import { cookies } from 'next/headers';
-import { serverAuth } from '@/auth';
-import { consoleHeaders } from '@/app/lib/console-security';
+import { loadMediaLogs } from '@/app/lib/media-logs';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
-import ImageTable from '../tables';
+import { LocaleText } from '@/components/locale-text';
 import { Separator } from '@/components/ui/separator';
-import { ImageStat } from '@/lib/types/image';
-// import { fakeUsers } from '@/constants/mock-api';
-import { searchParamsCache } from '@/lib/searchparams';
+import ImageTable from '../tables';
 
 const breadcrumbItems = [
   { title: 'Dashboard', link: '/dashboard' },
   { title: 'Image', link: '/dashboard/image' }
 ];
 
-type TImageListingPage = {};
-
-export default async function ImageListingPage({}: TImageListingPage) {
-  // Showcasing the use of search params cache in nested RSCs
-  const page = searchParamsCache.get('page');
-  const search = searchParamsCache.get('q');
-  const pageLimit = searchParamsCache.get('limit');
-  const taskId = searchParamsCache.get('task_id');
-  const channel = searchParamsCache.get('channel');
-  const username = searchParamsCache.get('username');
-  const provider = searchParamsCache.get('provider');
-  const modelName = searchParamsCache.get('model_name');
-  const startTime = searchParamsCache.get('start_timestamp');
-  const endTime = searchParamsCache.get('end_timestamp');
-
-  const params = new URLSearchParams({
-    page: String(page),
-    pagesize: String(pageLimit),
-    ...(search && { keyword: search }),
-    ...(taskId && { taskid: taskId }),
-    ...(channel && { channel_id: String(channel) }),
-    ...(username && { username }),
-    ...(provider && { provider }),
-    ...(modelName && { model_name: modelName }),
-    ...(startTime && { start_timestamp: String(startTime) }),
-    ...(endTime && { end_timestamp: String(endTime) })
-  });
-
-  const session = await serverAuth();
-  // 查看角色
-  const _userRole = session?.user?.role;
-  const userApi = [10, 100].includes(Number(_userRole))
-    ? `/api/image`
-    : `/api/image/self`;
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`;
-
-  const res = await fetch(baseUrl, {
-    cache: 'no-store',
-    headers: consoleHeaders(session),
-    redirect: 'error'
-  });
-
-  const { data } = await res.json();
-  const totalData = (data && data.total) || 0;
-  const imageData: ImageStat[] = (data && data.list) || [];
+export default async function ImageListingPage() {
+  const data = await loadMediaLogs('image');
 
   return (
     <PageContainer scrollable>
       <div className="space-y-4">
         <Breadcrumbs items={breadcrumbItems} />
-
         <Separator />
-        <ImageTable data={imageData} totalData={totalData} />
+        {data ? (
+          <ImageTable data={data.list} totalData={data.total} />
+        ) : (
+          <p role="alert" className="text-sm text-destructive">
+            <LocaleText>Request failed. Please try again.</LocaleText>{' '}
+            <a href="" className="underline">
+              <LocaleText>Retry</LocaleText>
+            </a>
+          </p>
+        )}
       </div>
     </PageContainer>
   );

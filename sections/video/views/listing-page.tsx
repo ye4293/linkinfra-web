@@ -1,102 +1,33 @@
-// import { cookies } from 'next/headers';
-import { serverAuth } from '@/auth';
-import { consoleHeaders } from '@/app/lib/console-security';
+import { loadMediaLogs } from '@/app/lib/media-logs';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import PageContainer from '@/components/layout/page-container';
-import VideoTable from '../tables';
-import { buttonVariants } from '@/components/ui/button';
-import { Heading } from '@/components/ui/heading';
+import { LocaleText } from '@/components/locale-text';
 import { Separator } from '@/components/ui/separator';
-import { VideoStat } from '@/lib/types/video';
-// import { fakeUsers } from '@/constants/mock-api';
-import { searchParamsCache } from '@/lib/searchparams';
-import { cn } from '@/lib/utils';
-import { Plus } from 'lucide-react';
-import Link from 'next/link';
+import VideoTable from '../tables';
 
 const breadcrumbItems = [
   { title: 'Dashboard', link: '/dashboard' },
   { title: 'Video', link: '/dashboard/video' }
 ];
 
-type TVideoListingPage = {};
-
-export default async function VideoListingPage({}: TVideoListingPage) {
-  // Showcasing the use of search params cache in nested RSCs
-  const page = searchParamsCache.get('page');
-  const search = searchParamsCache.get('q');
-  const pageLimit = searchParamsCache.get('limit');
-  const taskId = searchParamsCache.get('task_id');
-  const provider = searchParamsCache.get('provider');
-  const modelName = searchParamsCache.get('model_name');
-  const channel = searchParamsCache.get('channel');
-  const username = searchParamsCache.get('username');
-  const startTime = searchParamsCache.get('start_timestamp');
-  const endTime = searchParamsCache.get('end_timestamp');
-
-  const params = new URLSearchParams({
-    page: String(page),
-    pagesize: String(pageLimit),
-    ...(search && { keyword: search }),
-    ...(taskId && { taskid: taskId }),
-    ...(provider && { provider: provider }),
-    ...(modelName && { model_name: modelName }),
-    ...(channel && { channel_id: String(channel) }),
-    ...(username && { username }),
-    ...(startTime && { start_timestamp: String(startTime) }),
-    ...(endTime && { end_timestamp: String(endTime) })
-  });
-  // console.log('Video params', params);
-  const session = await serverAuth();
-  // const _cookie = 'session=' + cookies().get('session')?.value + '==';
-  // 查看角色
-  const _userRole = session?.user?.role;
-  const userApi = [10, 100].includes(Number(_userRole))
-    ? `/api/video`
-    : `/api/video/self`;
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL + `${userApi}?${params}`;
-  // console.log('baseUrl', baseUrl)
-  const res = await fetch(
-    // process.env.NEXT_PUBLIC_API_BASE_URL + `/api/channel/search?page=${params.page}&pagesize=${params.pagesize}`,
-    baseUrl,
-    {
-      cache: 'no-store',
-      headers: consoleHeaders(session),
-      redirect: 'error'
-    }
-  );
-  const { data } = await res.json();
-  // console.log('----data----', data);
-  // console.log('----data----', data.currentPage)
-  // console.log('----params----', params)
-  const totalData = (data && data.total) || 0;
-  const videoData: VideoStat[] = (data && data.list) || [];
-  // console.log('videoData', videoData);
-  // mock api call
-  // const data = await fakeUsers.getUsers(filters);
-  // const totalData = data.total_users;
-  // const channel: Channel[] = data.users;
+export default async function VideoListingPage() {
+  const data = await loadMediaLogs('video');
 
   return (
     <PageContainer scrollable>
       <div className="space-y-4">
         <Breadcrumbs items={breadcrumbItems} />
-
-        {/* <div className="flex items-start justify-between">
-          <Heading
-            title={`Channels (${totalData})`}
-            description="Manage channels (Server side table functionalities.)"
-          />
-
-          <Link
-            href={'/dashboard/channel/create'}
-            className={cn(buttonVariants({ variant: 'default' }))}
-          >
-            <Plus className="mr-2 h-4 w-4" /> Add New
-          </Link>
-        </div> */}
         <Separator />
-        <VideoTable data={videoData} totalData={totalData} />
+        {data ? (
+          <VideoTable data={data.list} totalData={data.total} />
+        ) : (
+          <p role="alert" className="text-sm text-destructive">
+            <LocaleText>Request failed. Please try again.</LocaleText>{' '}
+            <a href="" className="underline">
+              <LocaleText>Retry</LocaleText>
+            </a>
+          </p>
+        )}
       </div>
     </PageContainer>
   );

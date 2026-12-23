@@ -465,3 +465,65 @@ test('personal token creation uses only the server-side proof, scoped to POST', 
     }
   }
 });
+
+function mediaLogs(role, fetcher) {
+  return load(
+    'app/lib/media-logs.ts',
+    {
+      '@/auth': { serverAuth: async () => ({ user: { role } }) },
+      './console-security': {
+        consoleHeaders: () => ({ 'X-MFA-Session': 'bound-session' })
+      },
+      '@/lib/searchparams': {
+        searchParamsCache: {
+          all: () => ({ page: 2, limit: 50, task_id: 'a+b', channel: '17' })
+        }
+      }
+    },
+    fetcher
+  ).loadMediaLogs;
+}
+
+test('media lists target the exact Gin route without following authenticated redirects', async () => {
+  const data = { list: [{ task_id: 'a+b' }], total: 51 };
+  for (const role of [1, 10, 100]) {
+    for (const kind of ['image', 'video']) {
+      let request;
+      const read = mediaLogs(role, async (url, options) => {
+        request = { url: new URL(url), options };
+        return Response.json({ success: true, data });
+      });
+      assert.deepEqual(await read(kind), data);
+      const { url, options } = request;
+      assert.equal(url.pathname, '/api/' + kind + (role === 1 ? '/self' : '/'));
+      assert.deepEqual(Object.fromEntries(url.searchParams), {
+        page: '2',
+        pagesize: '50',
+        taskid: 'a+b',
+        channel_id: '17'
+      });
+      assert.equal(options.headers['X-MFA-Session'], 'bound-session');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.cache, 'no-store');
+    }
+  }
+});
+
+test('media lists distinguish empty results from failed upstream requests', async () => {
+  const data = { list: [], total: 0 };
+  const empty = mediaLogs(1, async () =>
+    Response.json({ success: true, data })
+  );
+  assert.deepEqual(await empty('image'), data);
+  for (const fetcher of [
+    async () => {
+      throw new TypeError('unexpected redirect');
+    },
+    async () => new Response('Bad gateway', { status: 502 }),
+    async () => new Response('<html>'),
+    async () => Response.json({ success: false, data }),
+    async () => Response.json({ success: true, data: { list: {}, total: 0 } })
+  ]) {
+    assert.equal(await mediaLogs(10, fetcher)('video'), null);
+  }
+});
