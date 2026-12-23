@@ -620,3 +620,17 @@ test('token templates and custom grants follow current role and known permission
     assert.ok(scopeLabels[scope].every(Boolean));
   }
 });
+
+test('channel operation labels distinguish enables, disables and deletions', () => {
+  const { auditActionLabel } = load('sections/audit/types.ts');
+  for (const [action, label] of Object.entries({
+    'channel.test': '测试渠道',
+    'channel.copy': '复制渠道',
+    'channel.disable_batch': '批量停用渠道',
+    'channel.enable_batch': '批量启用渠道',
+    'channel.delete_batch': '批量删除渠道',
+    'redemption.delete_batch': '批量删除兑换码'
+  })) {
+    assert.equal(auditActionLabel(action), label);
+  }
+});
