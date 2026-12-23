@@ -17,7 +17,7 @@ async function authorized(request: NextRequest) {
   );
   if (!response.ok) return false;
   const { success, data } = await response.json();
-  return success && data?.role >= 10 && data?.expires_at > Date.now() / 1000;
+  return success && data?.role >= 10;
 }
 
 export async function GET(request: NextRequest) {

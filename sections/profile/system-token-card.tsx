@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  ActionVerification,
+  useActionVerification
+} from '@/components/mfa-gate';
 import { useText } from '@/components/locale-text';
 import { useLocale } from '@/components/providers/locale-provider';
 import {
@@ -55,7 +59,7 @@ const endpoint = '/api/user/personal-access-tokens';
 const requestError =
   'Unable to manage personal access tokens. Please try again.';
 const listColumns =
-  'grid items-center gap-x-4 md:grid-cols-[minmax(0,1fr)_7.5rem_8rem_5.25rem]';
+  'grid items-center gap-x-4 lg:grid-cols-[minmax(0,1fr)_7.5rem_8rem_5.25rem]';
 
 async function tokenRequest<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...options, cache: 'no-store' });
@@ -75,6 +79,7 @@ export function SystemTokenCard() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [created, setCreated] = useState<CreatedToken | null>(null);
+  const verification = useActionVerification(createOpen && !created);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
     'idle'
   );
@@ -112,21 +117,29 @@ export function SystemTokenCard() {
 
   const createToken = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || nameLength === 0 || nameLength > 80) return;
+    if (pending || !verification.factor || nameLength === 0 || nameLength > 80)
+      return;
     setPending(true);
     setActionError('');
     try {
+      const form = event.currentTarget;
+      const password =
+        !verification.factor.enabled && verification.factor.has_password
+          ? String(new FormData(form).get('password') || '')
+          : undefined;
+      await verification.verify(form);
       const { token, ...metadata } = await tokenRequest<CreatedToken>(
         endpoint,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name.trim() })
+          body: JSON.stringify({ name: name.trim(), password })
         }
       );
       setCreated({ ...metadata, token });
       setTokens((previous) => [metadata, ...(previous ?? [])]);
     } catch (error) {
+      verification.refresh();
       setActionError(error instanceof Error ? error.message : requestError);
     } finally {
       setPending(false);
@@ -170,20 +183,20 @@ export function SystemTokenCard() {
         else if (!pending && !created) closeCreate();
       }}
     >
-      <Card className="overflow-hidden rounded-xl">
+      <Card className="overflow-hidden rounded-2xl shadow-sm">
         <CardHeader className="gap-4 space-y-0 border-b px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border bg-primary/5 text-primary">
               <KeyRound aria-hidden="true" className="h-5 w-5" />
             </span>
             <div className="space-y-1">
-              <CardTitle className="text-xl leading-tight">
+              <CardTitle className="text-base leading-snug sm:text-lg">
                 {tr('Personal access tokens')}
               </CardTitle>
               <CardDescription className="leading-relaxed">
                 {lang === 'zh'
-                  ? '供脚本读取普通控制台数据。个人访问令牌不能用于需要 MFA 的操作。'
-                  : 'For scripts that read standard console data. Personal tokens cannot authorize operations that require MFA.'}
+                  ? '用于脚本只读访问控制台数据。调用模型请使用 API 密钥。'
+                  : 'Read console data from scripts. Use an API key for model requests.'}
               </CardDescription>
             </div>
           </div>
@@ -248,7 +261,7 @@ export function SystemTokenCard() {
               aria-hidden="true"
               className={cn(
                 listColumns,
-                'hidden border-b bg-muted/40 px-6 py-2.5 text-xs font-medium text-muted-foreground md:grid'
+                'hidden border-b bg-muted/40 px-6 py-2.5 text-xs font-medium text-muted-foreground lg:grid'
               )}
             >
               <span>{tr('Token name')}</span>
@@ -267,7 +280,7 @@ export function SystemTokenCard() {
                   <p className="min-w-0 break-words text-sm font-medium">
                     {token.name}
                   </p>
-                  <div className="col-start-1 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:contents">
+                  <div className="col-start-1 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground lg:contents">
                     <span className="w-fit whitespace-nowrap rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
                       <span className="sr-only">{tr('Token ending')} </span>
                       pat_…{token.last_four}
@@ -283,7 +296,7 @@ export function SystemTokenCard() {
                       </time>
                     </span>
                   </div>
-                  <div className="col-start-2 row-span-2 row-start-1 justify-self-end md:col-start-4 md:row-span-1">
+                  <div className="col-start-2 row-span-2 row-start-1 justify-self-end lg:col-start-4 lg:row-span-1">
                     <AlertDialog
                       open={revokeId === token.id}
                       onOpenChange={(open) => {
@@ -358,7 +371,7 @@ export function SystemTokenCard() {
 
       <DialogContent
         showCloseButton={false}
-        className="w-[calc(100%-2rem)] rounded-xl sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:rounded-2xl sm:p-6"
       >
         {created ? (
           <>
@@ -416,9 +429,14 @@ export function SystemTokenCard() {
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={createToken} className="space-y-4">
-            <DialogHeader>
-              <DialogTitle>{tr('Create token')}</DialogTitle>
+          <form onSubmit={createToken} className="space-y-5">
+            <DialogHeader className="space-y-2 text-left">
+              <DialogTitle className="flex items-center gap-2 leading-6">
+                <KeyRound className="h-5 w-5 text-primary" aria-hidden />
+                {lang === 'zh'
+                  ? '创建个人访问令牌'
+                  : 'Create personal access token'}
+              </DialogTitle>
               <DialogDescription>
                 {tr(
                   'Choose a name that helps you identify where this token is used.'
@@ -430,6 +448,8 @@ export function SystemTokenCard() {
               <Input
                 id="personal-token-name"
                 value={name}
+                className="h-10"
+                autoComplete="off"
                 placeholder={tr('e.g. CI pipeline')}
                 disabled={pending}
                 aria-invalid={nameLength > 80 || undefined}
@@ -450,12 +470,15 @@ export function SystemTokenCard() {
                 </p>
               )}
             </div>
+            <div className="rounded-xl border bg-muted/35 p-4 [&_input]:bg-background">
+              <ActionVerification status={verification} confirmIdentity />
+            </div>
             {actionError && (
               <p role="alert" className="text-sm text-destructive">
                 {tr(actionError)}
               </p>
             )}
-            <DialogFooter className="gap-2 sm:space-x-0">
+            <DialogFooter className="gap-2 sm:space-x-0 [&_button]:h-10">
               <Button
                 type="button"
                 variant="outline"
@@ -464,7 +487,14 @@ export function SystemTokenCard() {
               >
                 {tr('Cancel')}
               </Button>
-              <Button disabled={pending || nameLength === 0 || nameLength > 80}>
+              <Button
+                disabled={
+                  pending ||
+                  !verification.factor ||
+                  nameLength === 0 ||
+                  nameLength > 80
+                }
+              >
                 {pending && (
                   <Loader2
                     aria-hidden="true"

@@ -1,5 +1,5 @@
 import Header from '@/components/layout/header';
-import { MfaGate } from '@/components/mfa-gate';
+import { ConsoleSession } from '@/components/mfa-gate';
 import Sidebar from '@/components/layout/sidebar';
 import { TeamNavHintProvider } from '@/components/providers/team-nav-hint';
 import { TEAM_NAV_COOKIE } from '@/lib/team';
@@ -26,7 +26,7 @@ export default function DashboardLayout({
         <div className="flex min-h-0 flex-1">
           <Sidebar />
           <main className="min-w-0 flex-1 overflow-y-auto">
-            <MfaGate>{children}</MfaGate>
+            <ConsoleSession>{children}</ConsoleSession>
           </main>
         </div>
       </div>

@@ -15,7 +15,9 @@ async function handle(req: NextRequest, { params }: Context) {
   const allowed =
     req.method === 'GET'
       ? action === 'status'
-      : ['setup', 'verify', 'recovery-codes', 'logout-all'].includes(action);
+      : ['setup', 'verify', 'recovery-codes', 'disable', 'logout-all'].includes(
+          action
+        );
   if (!allowed) return new Response(null, { status: 404 });
   if (!sameOrigin(req)) return new Response(null, { status: 403 });
 
@@ -32,10 +34,9 @@ async function handle(req: NextRequest, { params }: Context) {
     }
     body = JSON.stringify({
       ...input,
-      login_proof:
-        action === 'setup' || action === 'recovery-codes'
-          ? session.user.loginProof
-          : undefined
+      login_proof: ['setup', 'recovery-codes', 'disable'].includes(action)
+        ? session.user.loginProof
+        : undefined
     });
   }
   const upstream = await fetch(
@@ -46,6 +47,10 @@ async function handle(req: NextRequest, { params }: Context) {
       redirect: 'error',
       headers: {
         ...consoleHeaders(session),
+        ...((action === 'status' || action === 'setup') &&
+        session.user.recoveryProof
+          ? { 'X-MFA-Recovery': session.user.recoveryProof }
+          : {}),
         'Content-Type': 'application/json'
       },
       body
@@ -61,7 +66,7 @@ async function handle(req: NextRequest, { params }: Context) {
   if (
     upstream.ok &&
     response.success &&
-    (action === 'verify' || action === 'logout-all')
+    ['verify', 'logout-all', 'disable'].includes(action)
   ) {
     const verified =
       action === 'verify' && typeof grant === 'string' && !!grant;

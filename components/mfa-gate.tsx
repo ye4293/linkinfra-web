@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, ChevronRight, LogOut } from 'lucide-react';
 import { signOut, useSession } from 'next-auth/react';
-import { usePathname, useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { useText } from '@/components/locale-text';
 import { useLocale } from '@/components/providers/locale-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ export type Factor = {
   has_password: boolean;
   expires_at: number;
   recovery_count: number;
+  recovery_expires_at: number;
 };
 
 export async function securityRequest<T>(
@@ -39,13 +40,17 @@ export async function securityRequest<T>(
   return result.data;
 }
 
-export function useMfaStatus() {
-  const pathname = usePathname();
+export function useMfaStatus(active = true) {
   const [factor, setFactor] = useState<Factor>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    if (!active) {
+      setFactor(undefined);
+      setError('');
+      return;
+    }
     let cancelled = false;
     setError('');
     securityRequest<Factor>('status')
@@ -61,9 +66,10 @@ export function useMfaStatus() {
     return () => {
       cancelled = true;
     };
-  }, [retry, pathname]);
+  }, [retry, active]);
 
   useEffect(() => {
+    if (!active) return;
     const lock = () =>
       setFactor((state) => state && { ...state, expires_at: 0 });
     const expires = (factor?.expires_at || 0) * 1000;
@@ -73,14 +79,25 @@ export function useMfaStatus() {
     const timer = expires
       ? window.setTimeout(expire, Math.max(0, expires - Date.now() + 50))
       : undefined;
+    const recoveryExpires = (factor?.recovery_expires_at || 0) * 1000;
+    const recoveryTimer = recoveryExpires
+      ? window.setTimeout(
+          () =>
+            setFactor(
+              (current) => current && { ...current, recovery_expires_at: 0 }
+            ),
+          Math.max(0, recoveryExpires - Date.now() + 50)
+        )
+      : undefined;
     window.addEventListener('focus', expire);
     window.addEventListener('linkinfra:mfa-required', lock);
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(recoveryTimer);
       window.removeEventListener('focus', expire);
       window.removeEventListener('linkinfra:mfa-required', lock);
     };
-  }, [factor?.expires_at]);
+  }, [active, factor?.expires_at, factor?.recovery_expires_at]);
 
   return {
     factor,
@@ -121,6 +138,7 @@ export function VerifyAuthenticator({
   onVerified: () => void;
 }) {
   const zh = useLocale().lang === 'zh';
+  const tr = useText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const verify = async (event: FormEvent<HTMLFormElement>) => {
@@ -136,7 +154,7 @@ export function VerifyAuthenticator({
       onVerified();
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : 'Verification failed.'
+        reason instanceof Error ? tr(reason.message) : 'Verification failed.'
       );
     } finally {
       setBusy(false);
@@ -166,98 +184,123 @@ export function SecuritySettingsLink() {
   const zh = useLocale().lang === 'zh';
   return (
     <Link
-      className="flex items-center gap-3 rounded-xl border bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
+      className="flex items-center gap-3 rounded-2xl border bg-card px-4 py-5 text-sm shadow-sm transition-colors hover:border-primary/40 sm:px-6"
       href="/dashboard/security"
     >
-      <ShieldCheck className="h-5 w-5 text-emerald-600" aria-hidden />
-      {zh ? '安全设置' : 'Security'}
-      <span className="ml-auto text-muted-foreground">
-        {zh ? '验证器与备用码' : 'Authenticator and backup codes'} →
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+        <ShieldCheck className="h-5 w-5" aria-hidden />
       </span>
+      <span className="min-w-0 flex-1 space-y-1">
+        <span className="block text-base font-semibold sm:text-lg">
+          {zh ? '安全设置' : 'Security'}
+        </span>
+        <span className="block leading-relaxed text-muted-foreground">
+          {zh
+            ? '管理两步验证、验证器和备用码'
+            : 'Manage two-factor authentication, devices and backup codes'}
+        </span>
+      </span>
+      <ChevronRight
+        size={18}
+        aria-hidden
+        className="shrink-0 text-muted-foreground"
+      />
     </Link>
   );
 }
 
-export function MfaGate({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  const { data, status } = useSession();
-  const admin = Number(data?.user?.role) >= 10;
-  const sensitive =
-    admin ||
-    /^\/dashboard\/(channel|user|team|token|topup|playground|setting|profile)(\/|$)/.test(
-      pathname
-    );
+export function ConsoleSession({ children }: { children: ReactNode }) {
+  const { status } = useSession();
   useEffect(() => {
     if (status === 'unauthenticated') void signOut({ callbackUrl: '/sign-in' });
   }, [status]);
-  if (status !== 'authenticated') return null;
-  if (pathname === '/dashboard/security' || !sensitive) return <>{children}</>;
-  return <VerificationGate key={data.user.id}>{children}</VerificationGate>;
+  return status === 'authenticated' ? <>{children}</> : null;
 }
 
-function VerificationGate({ children }: { children: ReactNode }) {
+// 仅在用户执行受保护的操作时加载状态，不影响普通页面的浏览。
+export function useActionVerification(active: boolean) {
+  const status = useMfaStatus(active);
+  const verify = async (form: HTMLFormElement) => {
+    if (!status.factor) throw new Error('Unable to verify your identity.');
+    if (status.factor.enabled && !status.authorized) {
+      await securityRequest('verify', {
+        code: String(new FormData(form).get('code') || '').trim()
+      });
+      status.refresh();
+    }
+  };
+  return { ...status, verify };
+}
+
+export function ActionVerification({
+  status,
+  confirmIdentity = false
+}: {
+  status: ReturnType<typeof useActionVerification>;
+  confirmIdentity?: boolean;
+}) {
   const zh = useLocale().lang === 'zh';
-  const router = useRouter();
-  const pathname = usePathname();
-  const { factor, authorized, error, refresh } = useMfaStatus();
-  const settings = '/dashboard/security?from=' + encodeURIComponent(pathname);
-  if (authorized) return <>{children}</>;
-  return (
-    <div className="grid min-h-full place-items-center p-5">
-      <div className="w-full max-w-md space-y-5 rounded-2xl border bg-card p-6 shadow-sm">
-        <ShieldCheck className="h-8 w-8 text-emerald-600" aria-hidden />
-        <h1 className="text-xl font-semibold">
-          {zh ? '安全验证' : 'Security check'}
-        </h1>
-        {error ? (
-          <>
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-            <Button onClick={refresh}>{zh ? '重试' : 'Retry'}</Button>
-          </>
-        ) : !factor ? (
-          <p role="status">
-            {zh ? '正在检查账号状态…' : 'Checking your account…'}
-          </p>
-        ) : factor.enabled ? (
-          <>
-            <VerifyAuthenticator
-              onVerified={() => {
-                refresh();
-                router.refresh();
-              }}
-            />
-            <Button variant="link" asChild>
-              <Link href={settings + '&recover=1'}>
-                {zh
-                  ? '丢失设备？使用备用码换机'
-                  : 'Lost your device? Use a backup code'}
-              </Link>
-            </Button>
-          </>
-        ) : (
-          <>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {zh
-                ? '此页面涉及敏感操作。请先在安全设置中绑定验证器，完成后即可返回。'
-                : 'This page requires two-factor authentication. Set up an authenticator in Security to continue.'}
-            </p>
-            <Button asChild className="w-full">
-              <Link href={settings}>
-                {zh ? '前往绑定验证器' : 'Set up an authenticator'}
-              </Link>
-            </Button>
-          </>
-        )}
+  if (status.error)
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"
+      >
+        {zh ? '读取验证状态失败' : 'Unable to check your account.'}
         <Button
-          variant="ghost"
-          onClick={() => signOut({ callbackUrl: '/sign-in' })}
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={status.refresh}
         >
-          {zh ? '退出登录' : 'Sign out'}
+          {zh ? '重试' : 'Retry'}
         </Button>
       </div>
-    </div>
+    );
+  if (!status.factor)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {zh ? '正在检查账号状态…' : 'Checking your account…'}
+      </p>
+    );
+  if (status.factor.enabled) {
+    if (status.authorized)
+      return (
+        <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
+          <ShieldCheck size={16} aria-hidden />
+          {zh ? '已通过两步验证' : 'Two-factor verification complete'}
+        </p>
+      );
+    return (
+      <div className="space-y-2">
+        <AuthenticatorInput />
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {zh
+            ? '请输入新的动态码，验证后 5 分钟内有效。'
+            : 'Use a fresh code. Verification lasts five minutes.'}
+        </p>
+      </div>
+    );
+  }
+  if (!confirmIdentity) return null;
+  if (status.factor.has_password)
+    return (
+      <label className="block space-y-2 text-sm font-medium">
+        <span>{zh ? '当前密码' : 'Current password'}</span>
+        <Input
+          type="password"
+          autoComplete="current-password"
+          name="password"
+          required
+        />
+      </label>
+    );
+  return (
+    <p className="text-sm text-muted-foreground">
+      {zh
+        ? '请在第三方登录后 5 分钟内创建。若已超时，请重新登录。'
+        : 'Create within five minutes of social sign-in. Sign in again if that time has passed.'}
+    </p>
   );
 }
 
@@ -286,8 +329,19 @@ export function LogoutEverywhere() {
     }
   };
   return (
-    <div>
-      <Button variant="outline" onClick={logout}>
+    <div className="flex flex-col gap-3 rounded-2xl border bg-card px-4 py-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="space-y-1">
+        <h2 className="font-semibold">
+          {zh ? '登录会话' : 'Sign-in sessions'}
+        </h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {zh
+            ? '退出当前及其他设备，已创建的个人访问令牌和 API 密钥仍然有效。'
+            : 'Sign out everywhere. Existing personal tokens and API keys stay active.'}
+        </p>
+      </div>
+      <Button variant="outline" className="shrink-0 gap-2" onClick={logout}>
+        <LogOut size={16} aria-hidden />
         {zh ? '退出全部设备' : 'Sign out on all devices'}
       </Button>
       {error && (

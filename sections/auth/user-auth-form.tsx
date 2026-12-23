@@ -1,4 +1,6 @@
 'use client';
+import { useLocale } from '@/components/providers/locale-provider';
+import { useText } from '@/components/locale-text';
 import { Button } from '@/components/ui/button';
 import {
   Form,
@@ -12,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { signIn, useSession } from 'next-auth/react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import * as z from 'zod';
 import GithubSignInButton from './github-auth-button';
@@ -50,6 +52,8 @@ interface RegisterParams {
 
 export default function UserAuthForm() {
   const { status } = useSession();
+  const zh = useLocale().lang === 'zh';
+  const tr = useText();
   const router = useRouter();
 
   const searchParams = useSearchParams();
@@ -59,7 +63,7 @@ export default function UserAuthForm() {
       ? next
       : '/dashboard';
   const affCodeFromUrl = sanitizeAffCode(searchParams.get(AFF_URL_PARAM));
-  const [loading, startTransition] = useTransition();
+  const [loading, setLoading] = useState(false);
   const [isRegister, setIsRegister] = useState(false);
   const [isResetPassword, setIsResetPassword] = useState(false);
   const [codeSending, setCodeSending] = useState(false);
@@ -108,25 +112,25 @@ export default function UserAuthForm() {
             ? z.string().optional()
             : z
                 .string({
-                  required_error: 'Username is required',
-                  invalid_type_error: 'Username is required'
+                  required_error: tr('Username is required'),
+                  invalid_type_error: tr('Username is required')
                 })
-                .min(1, 'Username is required'),
+                .min(1, tr('Username is required')),
 
           email:
             isResetPassword || isRegister
               ? z
                   .string({
-                    required_error: 'Email is required',
-                    invalid_type_error: 'Email is required'
+                    required_error: tr('Email is required'),
+                    invalid_type_error: tr('Email is required')
                   })
-                  .email('Invalid email format')
+                  .email(tr('Invalid email format'))
               : z.string().optional(),
 
           verificationCode: isRegister
             ? z.string({
-                required_error: 'Verification code is required',
-                invalid_type_error: 'Verification code is required'
+                required_error: tr('Verification code is required'),
+                invalid_type_error: tr('Verification code is required')
               })
             : z.string().optional(),
 
@@ -134,29 +138,29 @@ export default function UserAuthForm() {
             ? z.string().optional()
             : z
                 .string({
-                  required_error: 'Password is required',
-                  invalid_type_error: 'Password is required'
+                  required_error: tr('Password is required'),
+                  invalid_type_error: tr('Password is required')
                 })
-                .min(1, 'Password is required')
+                .min(1, tr('Password is required'))
                 .refine(
                   (password) =>
                     !password ||
                     (password.length >= 8 && password.length <= 20),
-                  'Password must be between 8 and 20 characters'
+                  tr('Password must be between 8 and 20 characters')
                 ),
 
           confirmPassword: isRegister
             ? z
                 .string({
-                  required_error: 'Confirm password is required',
-                  invalid_type_error: 'Confirm password is required'
+                  required_error: tr('Confirm password is required'),
+                  invalid_type_error: tr('Confirm password is required')
                 })
-                .min(1, 'Confirm password is required')
+                .min(1, tr('Confirm password is required'))
                 .refine(
                   (password) =>
                     !password ||
                     (password.length >= 8 && password.length <= 20),
-                  'Password must be between 8 and 20 characters'
+                  tr('Password must be between 8 and 20 characters')
                 )
             : z.string().optional()
         })
@@ -168,11 +172,11 @@ export default function UserAuthForm() {
             return true;
           },
           {
-            message: 'Passwords do not match',
+            message: tr('Passwords do not match'),
             path: ['confirmPassword']
           }
         ),
-    [isRegister, isResetPassword]
+    [isRegister, isResetPassword, tr]
   );
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -201,7 +205,7 @@ export default function UserAuthForm() {
     // 也会被计入同一个邀请人。
     clearAffCode();
 
-    signIn('credentials', {
+    await signIn('credentials', {
       username: params.username,
       password: params.password,
       callbackUrl: callbackUrl ?? '/dashboard'
@@ -211,7 +215,7 @@ export default function UserAuthForm() {
   const handleSendVerificationCode = async () => {
     const email = form.getValues('email');
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      toast.error('Please enter a valid email address');
+      toast.error(tr('Please enter a valid email address'));
       return;
     }
 
@@ -232,7 +236,7 @@ export default function UserAuthForm() {
         return;
       }
 
-      toast.success('Verification code sent successfully');
+      toast.success(tr('Verification code sent successfully'));
 
       // Start countdown timer (60 seconds)
       setCountdown(60);
@@ -288,15 +292,15 @@ export default function UserAuthForm() {
           result.error?.message || result.message || 'Unable to reset password.'
         );
       if (resetSent) {
-        toast.success('Password updated. Sign in again.');
+        toast.success(tr('Password updated. Sign in again.'));
         toggleMode();
       } else {
         setResetSent(true);
-        toast.success('If eligible, you will receive a code by email.');
+        toast.success(tr('If eligible, you will receive a code by email.'));
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Unable to reset password.'
+        error instanceof Error ? tr(error.message) : 'Unable to reset password.'
       );
     } finally {
       setResetBusy(false);
@@ -304,10 +308,11 @@ export default function UserAuthForm() {
   };
 
   const onSubmit = async (data: z.infer<typeof formSchema>) => {
-    if (!challenge.ready) return;
-    startTransition(async () => {
+    if (!challenge.ready || loading) return;
+    setLoading(true);
+    try {
       if (isResetPassword) {
-        handleResetPassword();
+        await handleResetPassword();
       } else if (isRegister) {
         // 邀请码取值：URL 参数优先、cookie 兜底。cookie 这一层覆盖的是
         // 「带 aff 落地后又发生过导航、URL 参数被抹掉」的情况。
@@ -323,15 +328,21 @@ export default function UserAuthForm() {
         if (affCode) {
           params.aff_code = affCode;
         }
-        handleUserRegister(params);
+        await handleUserRegister(params);
       } else {
-        signIn('credentials', {
+        await signIn('credentials', {
           username: data.username,
           password: data.password,
           callbackUrl: callbackUrl ?? '/dashboard'
         });
       }
-    });
+    } catch {
+      toast.error(
+        zh ? '请求失败，请稍后再试。' : 'Request failed. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const toggleMode = () => {
@@ -346,10 +357,33 @@ export default function UserAuthForm() {
 
   return (
     <>
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {isResetPassword
+          ? zh
+            ? '重设密码'
+            : 'Reset password'
+          : isRegister
+          ? zh
+            ? '创建账号'
+            : 'Create account'
+          : zh
+          ? '登录控制台'
+          : 'Sign in'}
+      </h1>
+      {searchParams.get('error') && !isRegister && !isResetPassword && (
+        <p
+          role="alert"
+          className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          {zh
+            ? '登录失败，请检查登录信息并重试。'
+            : 'Sign-in failed. Check your credentials and try again.'}
+        </p>
+      )}
       <Form {...form}>
         <form
           onSubmit={form.handleSubmit(onSubmit)}
-          className="w-full space-y-2"
+          className="w-full space-y-4 [&_input]:h-11"
         >
           {!isResetPassword ? (
             <>
@@ -358,11 +392,28 @@ export default function UserAuthForm() {
                 name="username"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Username</FormLabel>
+                    <FormLabel>
+                      {isRegister
+                        ? zh
+                          ? '用户名'
+                          : 'Username'
+                        : zh
+                        ? '用户名或邮箱'
+                        : 'Username or email'}
+                    </FormLabel>
                     <FormControl>
                       <Input
                         type="text"
-                        placeholder="Enter your username..."
+                        autoComplete="username"
+                        placeholder={
+                          isRegister
+                            ? zh
+                              ? '请输入用户名'
+                              : 'Enter your username'
+                            : zh
+                            ? '请输入用户名或邮箱'
+                            : 'Enter your username or email'
+                        }
                         disabled={loading}
                         {...field}
                       />
@@ -379,12 +430,15 @@ export default function UserAuthForm() {
                     name="email"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Email</FormLabel>
+                        <FormLabel>{zh ? '邮箱' : 'Email'}</FormLabel>
                         <div className="flex gap-2">
                           <FormControl>
                             <Input
                               type="email"
-                              placeholder="Enter your email..."
+                              autoComplete="email"
+                              placeholder={
+                                zh ? '请输入邮箱' : 'Enter your email'
+                              }
                               disabled={loading}
                               {...field}
                             />
@@ -400,7 +454,11 @@ export default function UserAuthForm() {
                               !challenge.ready
                             }
                           >
-                            {countdown > 0 ? `${countdown}s` : 'Get Code'}
+                            {countdown > 0
+                              ? `${countdown}s`
+                              : zh
+                              ? '发送验证码'
+                              : 'Get code'}
                           </Button>
                         </div>
                         <FormMessage />
@@ -413,11 +471,17 @@ export default function UserAuthForm() {
                     name="verificationCode"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Verification Code</FormLabel>
+                        <FormLabel>
+                          {zh ? '邮箱验证码' : 'Verification code'}
+                        </FormLabel>
                         <FormControl>
                           <Input
                             type="text"
-                            placeholder="Enter verification code..."
+                            placeholder={
+                              zh
+                                ? '请输入邮箱验证码'
+                                : 'Enter verification code'
+                            }
                             disabled={loading}
                             {...field}
                           />
@@ -434,11 +498,14 @@ export default function UserAuthForm() {
                 name="password"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Password</FormLabel>
+                    <FormLabel>{zh ? '密码' : 'Password'}</FormLabel>
                     <FormControl>
                       <Input
                         type="password"
-                        placeholder="Enter your password..."
+                        autoComplete={
+                          isRegister ? 'new-password' : 'current-password'
+                        }
+                        placeholder={zh ? '请输入密码' : 'Enter your password'}
                         disabled={loading}
                         {...field}
                       />
@@ -454,11 +521,16 @@ export default function UserAuthForm() {
                   name="confirmPassword"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Confirm Password</FormLabel>
+                      <FormLabel>
+                        {zh ? '确认密码' : 'Confirm password'}
+                      </FormLabel>
                       <FormControl>
                         <Input
                           type="password"
-                          placeholder="Please enter your password again..."
+                          autoComplete="new-password"
+                          placeholder={
+                            zh ? '请再次输入密码' : 'Repeat your password'
+                          }
                           disabled={loading}
                           {...field}
                         />
@@ -475,11 +547,14 @@ export default function UserAuthForm() {
               name="email"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Email</FormLabel>
+                  <FormLabel>{zh ? '邮箱' : 'Email'}</FormLabel>
                   <FormControl>
                     <Input
                       type="email"
-                      placeholder="Please enter the email address used to register..."
+                      autoComplete="email"
+                      placeholder={
+                        zh ? '请输入注册邮箱' : 'Enter your registered email'
+                      }
                       disabled={loading}
                       {...field}
                     />
@@ -492,14 +567,17 @@ export default function UserAuthForm() {
 
           {isResetPassword && !resetSent && (
             <p className="text-sm text-muted-foreground">
-              Email recovery requires an authenticator already linked to your
-              account. If you have not set one up, contact your administrator.
+              {zh
+                ? '我们会向邮箱发送重置码。已开启两步验证的账号还需输入动态码。'
+                : 'We’ll email you a reset code. If you enabled two-factor authentication, you’ll also need your authenticator.'}
             </p>
           )}
           {isResetPassword && resetSent && (
             <div className="space-y-3">
               <label className="block text-sm">
-                Email reset code (valid for 10 minutes)
+                {zh
+                  ? '邮箱重置码（10 分钟内有效）'
+                  : 'Email reset code (valid for 10 minutes)'}
                 <Input
                   required
                   value={resetToken}
@@ -508,7 +586,9 @@ export default function UserAuthForm() {
                 />
               </label>
               <label className="block text-sm">
-                New password (8–20 characters)
+                {zh
+                  ? '新密码（8 至 20 个字符）'
+                  : 'New password (8–20 characters)'}
                 <Input
                   required
                   type="password"
@@ -520,9 +600,10 @@ export default function UserAuthForm() {
                 />
               </label>
               <label className="block text-sm">
-                Six-digit authenticator code
+                {zh
+                  ? '动态码（仅已开启两步验证时填写）'
+                  : 'Authenticator code (only if enabled)'}
                 <Input
-                  required
                   autoComplete="one-time-code"
                   inputMode="numeric"
                   pattern="[0-9]{6}"
@@ -537,7 +618,7 @@ export default function UserAuthForm() {
                 className="p-0"
                 onClick={() => setResetSent(false)}
               >
-                Request a new code
+                {zh ? '重新获取验证码' : 'Request a new code'}
               </Button>
             </div>
           )}
@@ -550,7 +631,13 @@ export default function UserAuthForm() {
                   className="p-0"
                   onClick={() => setIsRegister(!isRegister)}
                 >
-                  {isRegister ? 'Sign in' : 'Sign up'}
+                  {isRegister
+                    ? zh
+                      ? '已有账号？登录'
+                      : 'Sign in'
+                    : zh
+                    ? '注册账号'
+                    : 'Sign up'}
                 </Button>
                 <Button
                   type="button"
@@ -558,7 +645,7 @@ export default function UserAuthForm() {
                   className="p-0"
                   onClick={toggleMode}
                 >
-                  Forgot your password?
+                  {zh ? '忘记密码？' : 'Forgot your password?'}
                 </Button>
               </>
             ) : (
@@ -568,7 +655,7 @@ export default function UserAuthForm() {
                 className="p-0"
                 onClick={toggleMode}
               >
-                Back to Login
+                {zh ? '返回登录' : 'Back to sign in'}
               </Button>
             )}
           </div>
@@ -576,31 +663,45 @@ export default function UserAuthForm() {
           {challenge.widget}
           <Button
             disabled={loading || resetBusy || !challenge.ready}
-            className="ml-auto w-full"
+            className="h-11 w-full"
             type="submit"
           >
             {isResetPassword
               ? resetSent
-                ? 'Set new password'
+                ? zh
+                  ? '设置新密码'
+                  : 'Set new password'
+                : zh
+                ? '发送重置邮件'
                 : 'Send password reset email'
               : isRegister
-              ? 'Sign up'
+              ? zh
+                ? '注册'
+                : 'Sign up'
+              : zh
+              ? '登录'
               : 'Sign in'}
           </Button>
         </form>
       </Form>
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-2 text-muted-foreground">
-            Or continue with
-          </span>
-        </div>
-      </div>
-      <GithubSignInButton />
-      <GoogleSignInButton />
+      {!isResetPassword && (
+        <>
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-card px-3 text-muted-foreground">
+                {zh ? '其他登录方式' : 'Or continue with'}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 [&_button]:h-10">
+            <GithubSignInButton />
+            <GoogleSignInButton />
+          </div>
+        </>
+      )}
     </>
   );
 }

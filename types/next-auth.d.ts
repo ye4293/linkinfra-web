@@ -1,4 +1,4 @@
-import NextAuth, { DefaultSession, DefaultUser } from 'next-auth';
+import type { DefaultSession, DefaultUser } from 'next-auth';
 
 // if you want to add more fields to the user
 interface IUser extends DefaultUser {
@@ -17,6 +17,7 @@ interface IUser extends DefaultUser {
   accessToken?: string;
   consoleSession?: string;
   loginProof?: string;
+  recoveryProof?: string;
   /** 所属主账号的 id；主账号自己是 0。只在登录时写入。 */
   parentId?: number;
 }

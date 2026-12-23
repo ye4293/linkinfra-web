@@ -10,6 +10,7 @@ import {
   Copy,
   KeyRound,
   ShieldCheck,
+  ShieldOff,
   Smartphone
 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
@@ -19,11 +20,12 @@ import {
   securityRequest,
   useMfaStatus
 } from '@/components/mfa-gate';
+import { useText } from '@/components/locale-text';
 import { useLocale } from '@/components/providers/locale-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-type Action = 'overview' | 'bind' | 'replace' | 'recover' | 'codes';
+type Action = 'overview' | 'bind' | 'replace' | 'recover' | 'codes' | 'disable';
 type Setup = { qr: string; secret: string; sealed: string; ticket: string };
 type Backup = { recovery_codes: string[]; reauthenticate?: boolean };
 
@@ -80,8 +82,8 @@ function BackupCodes({
       </h2>
       <p className="text-sm leading-relaxed text-muted-foreground">
         {zh
-          ? '备用码只显示一次。丢失设备时，可以使用其中一个备用码和主凭据绑定新设备。换机成功或重新生成后，这组码全部失效。'
-          : 'These codes appear only once. If you lose your device, use one code with your primary credentials to bind a new device. Replacing the device or regenerating codes invalidates this set.'}
+          ? '请将备用码单独保存。每个码只能用于一次登录或换机，换机成功或重新生成后旧码全部失效。'
+          : 'Save these codes separately. Each works once for sign-in or device recovery. Replacing your authenticator or generating new codes invalidates this set.'}
       </p>
       <ul className="space-y-2 rounded-lg border bg-muted/60 p-3 text-center font-mono text-xs sm:text-sm">
         {backup.recovery_codes.map((code, index) => (
@@ -120,6 +122,7 @@ function BackupCodes({
 
 export function AccountSecurity() {
   const zh = useLocale().lang === 'zh';
+  const tr = useText();
   const router = useRouter();
   const params = useSearchParams();
   const { data } = useSession();
@@ -186,7 +189,10 @@ export function AccountSecurity() {
         setSetup(undefined);
       } else {
         const password = String(fields.get('password') || '');
-        if (action === 'codes') {
+        if (action === 'disable') {
+          await securityRequest('disable', { password });
+          await signOut({ callbackUrl: '/sign-in' });
+        } else if (action === 'codes') {
           setBackup(
             await securityRequest<Backup>('recovery-codes', { password })
           );
@@ -202,20 +208,30 @@ export function AccountSecurity() {
       }
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : 'Verification failed.'
+        reason instanceof Error ? tr(reason.message) : 'Verification failed.'
       );
     } finally {
       setBusy(false);
     }
   };
 
+  const recentRecovery = Boolean(
+    factor?.recovery_expires_at &&
+      factor.recovery_expires_at * 1000 > Date.now()
+  );
   const needsVerification =
-    !setup && !authorized && (action === 'replace' || action === 'codes');
+    !setup &&
+    !authorized &&
+    (action === 'replace' || action === 'codes' || action === 'disable');
   const overview =
     action === 'overview' ||
     (!factor?.enabled && action === 'recover' && !setup);
   const title =
-    action === 'codes'
+    action === 'disable'
+      ? zh
+        ? '关闭两步验证'
+        : 'Turn off two-factor authentication'
+      : action === 'codes'
       ? zh
         ? '重新生成备用码'
         : 'Regenerate backup codes'
@@ -232,21 +248,21 @@ export function AccountSecurity() {
       : 'Set up an authenticator';
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-8 sm:py-12">
-      <header className="space-y-2">
+    <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 sm:space-y-7 sm:px-8 sm:py-10">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">
           {zh ? '安全设置' : 'Security'}
         </h1>
-        <p className="break-all text-sm text-muted-foreground">
+        <p className="max-w-full break-all rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">
           {data?.user?.username || data?.user?.email}
         </p>
       </header>
       <section className="rounded-2xl border bg-card shadow-sm">
-        <div className="flex items-center gap-3 border-b p-5 sm:px-6">
-          <span className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-700 dark:text-emerald-400">
+        <div className="flex items-center gap-3 border-b px-4 py-4 sm:px-6 sm:py-5">
+          <span className="hidden rounded-xl bg-primary/10 p-2.5 text-primary min-[360px]:block">
             <ShieldCheck size={22} aria-hidden />
           </span>
-          <h2 className="flex-1 font-semibold">
+          <h2 className="min-w-0 flex-1 text-base font-semibold leading-snug sm:text-lg">
             {zh ? '两步验证 (MFA)' : 'Two-factor authentication'}
           </h2>
           {factor && !backup && (
@@ -262,17 +278,17 @@ export function AccountSecurity() {
                   ? '已启用'
                   : 'Enabled'
                 : zh
-                ? '未绑定'
+                ? '未开启'
                 : 'Not set up'}
             </span>
           )}
         </div>
-        <div className="p-5 sm:p-6">
+        <div className="p-4 sm:p-6">
           {backup ? (
             <BackupCodes backup={backup} finish={finish} />
           ) : statusError ? (
             <div className="space-y-4">
-              <p role="alert">{statusError}</p>
+              <p role="alert">{tr(statusError)}</p>
               <Button onClick={refresh}>{zh ? '重试' : 'Retry'}</Button>
             </div>
           ) : !factor ? (
@@ -280,28 +296,29 @@ export function AccountSecurity() {
               {zh ? '正在检查绑定状态…' : 'Checking your security settings…'}
             </p>
           ) : overview ? (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-start gap-3">
+            <div className="space-y-5 sm:space-y-6">
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
                 <Smartphone
                   size={19}
                   className="mt-0.5 text-muted-foreground"
                   aria-hidden
                 />
-                <div className="min-w-40 flex-1 space-y-1">
-                  <h3 className="font-medium">
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-semibold leading-6 sm:text-base">
                     {zh ? '身份验证器' : 'Authenticator app'}
                   </h3>
                   <p className="text-sm leading-relaxed text-muted-foreground">
                     {factor.enabled
                       ? zh
-                        ? '更换设备前，原验证器会一直有效。换机完成后需要重新登录。'
-                        : 'Your current authenticator stays active until you confirm the new one. Then sign in again.'
+                        ? '登录时输入动态码。创建个人访问令牌、修改密码等操作会再次确认。'
+                        : 'Enter a code at sign-in and to confirm actions such as creating personal access tokens or changing your password.'
                       : zh
-                      ? '使用验证器应用扫码绑定。管理密钥、修改密码等敏感操作需要六位动态码。'
-                      : 'Scan a QR code with your authenticator. Sensitive actions such as managing keys and changing passwords require a six-digit code.'}
+                      ? '可自行开启。开启后，登录和创建个人访问令牌等少数操作需要动态码。'
+                      : 'Optional. After setup, use a code at sign-in and for select actions such as creating a personal access token.'}
                   </p>
                 </div>
                 <Button
+                  className="col-span-2 h-10 sm:col-span-1 sm:h-9 sm:min-w-28"
                   variant={factor.enabled ? 'outline' : 'default'}
                   onClick={() => start(factor.enabled ? 'replace' : 'bind')}
                 >
@@ -316,38 +333,67 @@ export function AccountSecurity() {
               </div>
               {factor.enabled && (
                 <>
-                  <div className="flex flex-wrap items-start gap-3 border-t pt-6">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 border-t pt-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:pt-6">
                     <KeyRound
                       size={19}
                       className="mt-0.5 text-muted-foreground"
                       aria-hidden
                     />
-                    <div className="min-w-40 flex-1 space-y-1">
-                      <h3 className="font-medium">
+                    <div className="min-w-0 space-y-1.5">
+                      <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold leading-6 sm:text-base">
                         {zh ? '备用码' : 'Backup codes'}
+                        <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+                          {zh
+                            ? `剩余 ${factor.recovery_count} 个`
+                            : `${factor.recovery_count} left`}
+                        </span>
                       </h3>
                       <p className="text-sm leading-relaxed text-muted-foreground">
                         {zh
-                          ? '当前有 ' +
-                            factor.recovery_count +
-                            ' 个备用码。重新生成后，旧码立即失效。'
-                          : factor.recovery_count +
-                            ' available. Generating a new set invalidates all previous codes.'}
+                          ? '每个备用码仅可使用一次。重新生成后旧码全部失效。'
+                          : 'Each code works once. A new set replaces all previous codes.'}
                       </p>
+                      {(factor.recovery_count > 0 || recentRecovery) && (
+                        <Button
+                          variant="link"
+                          className="h-auto whitespace-normal p-0 pt-1 text-left leading-relaxed"
+                          onClick={() => start('recover')}
+                        >
+                          {zh
+                            ? '丢失设备？使用备用码换机'
+                            : 'Lost your device? Recover with a backup code'}
+                        </Button>
+                      )}
                     </div>
-                    <Button variant="outline" onClick={() => start('codes')}>
+                    <Button
+                      variant="outline"
+                      className="col-span-2 h-10 sm:col-span-1 sm:h-9 sm:min-w-28"
+                      onClick={() => start('codes')}
+                    >
                       {zh ? '重新生成' : 'Regenerate'}
                     </Button>
                   </div>
-                  <Button
-                    variant="link"
-                    className="h-auto p-0"
-                    onClick={() => start('recover')}
-                  >
-                    {zh
-                      ? '丢失设备？使用备用码换机'
-                      : 'Lost your device? Use a backup code'}
-                  </Button>
+                  <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between sm:pt-6">
+                    <p className="flex gap-3 text-sm leading-relaxed text-muted-foreground">
+                      <ShieldOff
+                        size={19}
+                        className="mt-0.5 shrink-0"
+                        aria-hidden
+                      />
+                      {zh
+                        ? '关闭后，所有设备都需要重新登录。'
+                        : 'Turning this off signs you out on all devices.'}
+                    </p>
+                    <Button
+                      variant="outline"
+                      className="h-10 text-destructive hover:bg-destructive/5 hover:text-destructive sm:h-9 sm:min-w-28"
+                      onClick={() => start('disable')}
+                    >
+                      {zh
+                        ? '关闭两步验证'
+                        : 'Turn off two-factor authentication'}
+                    </Button>
+                  </div>
                 </>
               )}
               {destination && factor.enabled && (
@@ -359,7 +405,7 @@ export function AccountSecurity() {
               )}
             </div>
           ) : (
-            <div className="space-y-5">
+            <div className="mx-auto max-w-md space-y-5">
               <Button
                 variant="ghost"
                 disabled={busy}
@@ -381,7 +427,7 @@ export function AccountSecurity() {
                   <VerifyAuthenticator onVerified={refresh} />
                   <Button
                     variant="link"
-                    className="p-0"
+                    className="h-auto whitespace-normal p-0"
                     onClick={() => start('recover')}
                   >
                     {zh ? '使用备用码换机' : 'Recover with a backup code'}
@@ -405,7 +451,7 @@ export function AccountSecurity() {
                         src={setup.qr}
                         width={214}
                         height={214}
-                        className="mx-auto rounded-lg"
+                        className="mx-auto rounded-xl border bg-white p-2"
                         alt={zh ? '验证器绑定二维码' : 'Authenticator QR code'}
                       />
                       <details className="rounded-lg bg-muted p-3 text-sm">
@@ -426,6 +472,13 @@ export function AccountSecurity() {
                     </>
                   ) : (
                     <>
+                      {action === 'disable' && (
+                        <p className="rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-sm leading-relaxed">
+                          {zh
+                            ? '当前验证器和所有备用码将立即失效。所有设备将退出登录，之后登录不再要求动态码。'
+                            : 'Your authenticator and backup codes will stop working. All devices will be signed out. Future sign-ins will no longer require a code.'}
+                        </p>
+                      )}
                       {action === 'codes' && (
                         <p className="text-sm text-muted-foreground">
                           {zh
@@ -452,7 +505,14 @@ export function AccountSecurity() {
                             : 'Continue within five minutes of social sign-in. If it expired, sign out and back in.'}
                         </p>
                       )}
-                      {action === 'recover' && (
+                      {action === 'recover' && recentRecovery && (
+                        <p className="rounded-lg bg-muted p-3 text-sm leading-relaxed">
+                          {zh
+                            ? '登录时已使用备用码。请在登录后 5 分钟内确认身份并生成新二维码，无需再输入备用码。'
+                            : 'You signed in with a backup code. Confirm your identity within five minutes to replace your device without another code.'}
+                        </p>
+                      )}
+                      {action === 'recover' && !recentRecovery && (
                         <label className="block space-y-2 text-sm font-medium">
                           <span>{zh ? '备用码' : 'Backup code'}</span>
                           <Input
@@ -470,8 +530,17 @@ export function AccountSecurity() {
                       {error}
                     </p>
                   )}
-                  <Button disabled={busy} type="submit" className="w-full">
-                    {setup
+                  <Button
+                    disabled={busy}
+                    type="submit"
+                    variant={action === 'disable' ? 'destructive' : 'default'}
+                    className="w-full"
+                  >
+                    {action === 'disable'
+                      ? zh
+                        ? '确认关闭并退出登录'
+                        : 'Turn off and sign out'
+                      : setup
                       ? zh
                         ? '确认绑定'
                         : 'Confirm setup'

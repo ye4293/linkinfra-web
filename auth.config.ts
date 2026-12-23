@@ -84,6 +84,37 @@ interface User extends NextAuthUser {
   role?: number;
   accessToken?: string;
   parentId?: number;
+  pendingChallenge?: string;
+}
+
+const pendingCookie =
+  process.env.NODE_ENV === 'production'
+    ? '__Host-linkinfra-pending'
+    : 'linkinfra-pending';
+
+// 登录挑战只由服务端传递。signIn 返回重定向时，Auth.js 不会签发会话。
+function beginMfaLogin(challenge: unknown, callbackUrl?: unknown) {
+  if (
+    typeof challenge !== 'string' ||
+    !/^[1-9][0-9]*\.[a-f0-9]{32}$/.test(challenge)
+  )
+    return false;
+  cookies().set(pendingCookie, challenge, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 300
+  });
+  const next =
+    typeof callbackUrl === 'string' &&
+    /^\/dashboard(?:[/?]|$)/.test(callbackUrl) &&
+    !callbackUrl.includes('\\')
+      ? callbackUrl
+      : '/dashboard';
+  return next === '/dashboard'
+    ? '/sign-in/mfa'
+    : '/sign-in/mfa?callbackUrl=' + encodeURIComponent(next);
 }
 
 const maxSessionAge = 12 * 60 * 60;
@@ -123,19 +154,26 @@ export async function createAuthConfig(
       CredentialProvider({
         credentials: {
           username: { label: 'Username', type: 'text', placeholder: 'jsmith' },
-          password: {
-            type: 'password'
-          }
+          password: { type: 'password' },
+          mfaCode: { type: 'text' }
         },
         async authorize(credentials) {
-          const { username, password } = credentials;
-          const params = {
-            username,
-            password
-          };
-
+          const { username, password, mfaCode } = credentials;
+          const confirming = mfaCode !== undefined;
+          const challenge = confirming
+            ? cookies().get(pendingCookie)?.value
+            : undefined;
+          if (
+            confirming &&
+            (!challenge || typeof mfaCode !== 'string' || !mfaCode.trim())
+          )
+            return null;
+          const params = confirming
+            ? { challenge, code: mfaCode }
+            : { username, password };
           const res = await fetch(
-            process.env.NEXT_PUBLIC_API_BASE_URL + '/api/user/login',
+            process.env.NEXT_PUBLIC_API_BASE_URL +
+              (confirming ? '/api/user/login/mfa' : '/api/user/login'),
             {
               method: 'POST',
               redirect: 'error',
@@ -145,7 +183,11 @@ export async function createAuthConfig(
             }
           );
           const userLogin = await res.json();
-          if (!userLogin?.success) return null;
+          if (!confirming && userLogin?.code === 'mfa_required') {
+            return { id: 'pending', pendingChallenge: userLogin.challenge };
+          }
+          if (!userLogin?.success || !userLogin.data?.access_token) return null;
+          if (cookies().get(pendingCookie)) cookies().delete(pendingCookie);
           return {
             id: userLogin.data.id,
             username: userLogin.data.username,
@@ -153,6 +195,8 @@ export async function createAuthConfig(
             email: userLogin.data.email,
             role: userLogin.data.role,
             accessToken: userLogin.data.access_token,
+            loginProof: userLogin.login_proof,
+            recoveryProof: confirming ? userLogin.recovery_proof : undefined,
             // 所属主账号的 id，主账号自己是 0。成员账号（子用户）据此隐藏充值和团队管理的入口。
             parentId: toParentId(userLogin.data.parent_id)
           };
@@ -168,7 +212,13 @@ export async function createAuthConfig(
       maxAge: maxSessionAge
     },
     callbacks: {
-      async signIn({ user, account, profile }) {
+      async signIn({ user, account, profile, credentials }) {
+        if (account?.provider === 'credentials' && user.id === 'pending') {
+          return beginMfaLogin(
+            (user as User).pendingChallenge,
+            credentials?.callbackUrl
+          );
+        }
         // 处理 GitHub 登录成功后的回调
         if (account?.provider === 'github') {
           // 不能把 user 原样发出去当身份：user.id 是 next-auth 每次登录随机生成
@@ -188,8 +238,11 @@ export async function createAuthConfig(
           });
 
           const userInfo = await res.json();
-          if (!userInfo.success) return false;
+          if (userInfo?.code === 'mfa_required')
+            return beginMfaLogin(userInfo.challenge);
+          if (!userInfo?.success || !userInfo.data?.access_token) return false;
 
+          if (cookies().get(pendingCookie)) cookies().delete(pendingCookie);
           (account as ExtendedAccount).userData = {
             ...userInfo.data,
             login_proof: userInfo.login_proof
@@ -213,9 +266,12 @@ export async function createAuthConfig(
           });
 
           const userInfo = await res.json();
-          if (!userInfo.success) return false;
+          if (userInfo?.code === 'mfa_required')
+            return beginMfaLogin(userInfo.challenge);
+          if (!userInfo?.success || !userInfo.data?.access_token) return false;
 
           // 返回从后端 API 获取的用户数据
+          if (cookies().get(pendingCookie)) cookies().delete(pendingCookie);
           (account as ExtendedAccount).userData = {
             ...userInfo.data,
             login_proof: userInfo.login_proof
@@ -239,8 +295,14 @@ export async function createAuthConfig(
         if (user) {
           token.consoleLoginTime = Date.now();
           token.consoleSession = crypto.randomUUID();
-          token.loginProof = (account as ExtendedAccount)?.userData
-            ?.login_proof;
+          token.recoveryProof =
+            account?.provider === 'credentials'
+              ? user.recoveryProof
+              : undefined;
+          token.loginProof =
+            account?.provider === 'credentials'
+              ? (user as User).loginProof
+              : (account as ExtendedAccount)?.userData?.login_proof;
           token.id = String(
             (account as ExtendedAccount)?.userData?.id || user.id
           );
@@ -286,6 +348,7 @@ export async function createAuthConfig(
           sess.user.accessToken = token.accessToken as string;
           sess.user.consoleSession = token.consoleSession as string;
           sess.user.loginProof = token.loginProof as string | undefined;
+          sess.user.recoveryProof = token.recoveryProof as string | undefined;
         }
         // 这个字段上线之前签发的会话里没有它，读出来是 0（按主账号处理）；
         // 这些会话要靠运行时读到的个人资料来识别成员账号。
@@ -299,9 +362,12 @@ export async function createAuthConfig(
     debug: false,
     logger: {
       error(error) {
+        // 服务端仅记录异常类型，避免输出请求与令牌。
+        // eslint-disable-next-line no-console
         console.error('Authentication error:', error.name);
       },
       warn(code) {
+        // eslint-disable-next-line no-console
         console.warn('Authentication warning:', code);
       },
       debug() {}

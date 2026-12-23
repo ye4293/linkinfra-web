@@ -11,7 +11,7 @@ const breadcrumbItems = [
 export default function ProfileViewPage() {
   return (
     <PageContainer>
-      <div className="mx-auto w-full max-w-5xl space-y-6">
+      <div className="mx-auto w-full max-w-4xl space-y-4 px-2 py-2 sm:space-y-5 sm:px-0">
         <Breadcrumbs items={breadcrumbItems} />
         <SecuritySettingsLink />
         <SystemTokenCard />

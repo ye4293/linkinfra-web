@@ -51,11 +51,11 @@ function load(
   return exports;
 }
 
-function configModule(fetcher) {
+function configModule(fetcher, jar = { get: () => undefined }) {
   return load(
     'auth.config.ts',
     {
-      'next/headers': { cookies: () => ({ get: () => undefined }) },
+      'next/headers': { cookies: () => jar },
       '@/lib/team': { toParentId: (value) => Number(value) || 0 },
       '@/lib/aff-code': { sanitizeAffCode: () => '' },
       '@/lib/oauth-login-payload': {
@@ -203,6 +203,7 @@ function routeFixture(fetcher) {
     user: {
       accessToken: privateUser.access_token,
       consoleSession: 'browser-key',
+      recoveryProof: 'replace-device-only',
       loginProof: privateUser.login_proof
     }
   };
@@ -225,6 +226,7 @@ function routeFixture(fetcher) {
       headers: {
         ...headers,
         'X-MFA-Session': 'from-client',
+        'X-MFA-Recovery': 'from-client',
         'X-MFA-Grant': 'from-client'
       },
       body:
@@ -266,8 +268,14 @@ test('MFA proxy pins login proof and stores verified grants only in a short-live
     assert.equal(options.redirect, 'error');
     const body = JSON.parse(options.body);
     assert.equal(
+      options.headers['X-MFA-Recovery'],
+      url.endsWith('/setup') ? 'replace-device-only' : undefined
+    );
+    assert.equal(
       body.login_proof,
-      url.endsWith('/setup') || url.endsWith('/recovery-codes')
+      url.endsWith('/setup') ||
+        url.endsWith('/recovery-codes') ||
+        url.endsWith('/disable')
         ? privateUser.login_proof
         : undefined
     );
@@ -276,6 +284,7 @@ test('MFA proxy pins login proof and stores verified grants only in a short-live
       data: { grant: 'fresh-grant', expires_at: 4321 }
     });
   });
+  assert.match((await call('disable')).headers.get('set-cookie'), /Max-Age=0/i);
   const setup = await call('setup');
   assert.equal(setup.headers.get('set-cookie'), null);
   const codes = await call('recovery-codes');
@@ -312,4 +321,147 @@ test('unsuccessful verification cannot issue an authorization cookie', async () 
   const result = await call('verify');
   assert.equal(result.headers.get('set-cookie'), null);
   assert.deepEqual(await result.json(), { success: false, data: {} });
+});
+
+test('password, GitHub and Google sign-in pause before issuing a session and use a private cookie', async () => {
+  for (const provider of ['credentials', 'github', 'google']) {
+    const challenge = '17.' + 'a'.repeat(32);
+    const pending = '__Host-linkinfra-pending';
+    const store = new Map();
+    const jar = {
+      set(key, value, options) {
+        store.set(key, { value, options });
+      },
+      get(key) {
+        return store.get(key);
+      },
+      delete(key) {
+        store.delete(key);
+      }
+    };
+    const auth = configModule(async (url, options) => {
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.redirect, 'error');
+      if (url.endsWith('/login/mfa')) {
+        const body = JSON.parse(options.body);
+        assert.equal(body.challenge, challenge);
+        assert.deepEqual(Object.keys(body).sort(), ['challenge', 'code']);
+        if (body.code !== '123456')
+          return Response.json({ success: false }, { status: 403 });
+        return Response.json({
+          success: true,
+          data: privateUser,
+          login_proof: 'private-proof',
+          recovery_proof: 'private-recovery'
+        });
+      }
+      assert.equal(
+        url,
+        'https://backend.example/api/' +
+          (provider === 'credentials' ? 'user' : provider) +
+          '/login'
+      );
+      return Response.json({ success: false, code: 'mfa_required', challenge });
+    }, jar);
+    const config = await auth.createAuthConfig();
+    const credentials = config.providers[2];
+    const user =
+      provider === 'credentials'
+        ? await credentials.authorize({
+            username: 'member',
+            password: 'example'
+          })
+        : { id: 'provider-user' };
+    const account = { provider };
+    assert.equal(
+      await config.callbacks.signIn({
+        user,
+        account,
+        credentials: { callbackUrl: '//other.example' }
+      }),
+      '/sign-in/mfa'
+    );
+    assert.equal(
+      await config.callbacks.jwt({ user, account, token: {} }),
+      null
+    );
+    assert.deepEqual(jar.get(pending), {
+      value: challenge,
+      options: {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 300
+      }
+    });
+    assert.equal(
+      await credentials.authorize({
+        mfaCode: '999999',
+        challenge: 'from-client'
+      }),
+      null
+    );
+    assert.ok(jar.get(pending));
+    const confirmed = await credentials.authorize({
+      mfaCode: '123456',
+      challenge: 'from-client'
+    });
+    assert.equal(jar.get(pending), undefined);
+    assert.equal(
+      await credentials.authorize({ mfaCode: '123456', challenge }),
+      null
+    );
+    const token = await config.callbacks.jwt({
+      token: {},
+      user: confirmed,
+      account: { provider: 'credentials' }
+    });
+    assert.equal(token.loginProof, 'private-proof');
+    assert.equal(token.recoveryProof, 'private-recovery');
+    const session = await config.callbacks.session({
+      token,
+      session: { user: {} }
+    });
+    assert.equal(JSON.stringify(session).includes('private-'), false);
+  }
+});
+
+test('personal token creation uses only the server-side proof, scoped to POST', async () => {
+  for (const endpoint of [
+    '/api/user/personal-access-tokens',
+    '/api/user/self'
+  ]) {
+    const { ApiHandler } = load(
+      'app/lib/api-handler.ts',
+      {
+        '@/auth': {
+          serverAuth: async () => ({
+            user: { accessToken: 'bearer', loginProof: 'private-proof' }
+          })
+        },
+        './console-security': {
+          sameOrigin: () => true,
+          consoleHeaders: () => ({})
+        }
+      },
+      async (url, { method, headers }) => {
+        assert.equal(
+          headers.get('X-Login-Proof'),
+          endpoint.endsWith('personal-access-tokens') && method === 'POST'
+            ? 'private-proof'
+            : null
+        );
+        return Response.json({ success: true });
+      }
+    );
+    const handler = new ApiHandler({ endpoint });
+    for (const method of ['get', 'post']) {
+      const request = new NextRequest(site + endpoint, {
+        headers: { ...origin, 'X-Login-Proof': 'client-value' },
+        method: method.toUpperCase()
+      });
+      assert.equal((await handler[method](request)).status, 200);
+    }
+  }
 });

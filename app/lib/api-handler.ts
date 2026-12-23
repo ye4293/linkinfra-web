@@ -24,10 +24,17 @@ export class ApiHandler {
     this.noStore = options.noStore ?? false;
   }
 
-  private async getAuthHeaders() {
+  private async getAuthHeaders(method: string) {
     const session = await serverAuth();
     if (!session?.user?.accessToken) return {};
     const headers = consoleHeaders(session);
+    if (
+      method === 'POST' &&
+      this.endpoint === '/api/user/personal-access-tokens' &&
+      session.user.loginProof
+    ) {
+      headers['X-Login-Proof'] = session.user.loginProof;
+    }
     if (session.user.id) {
       headers['Ezlinkai-User'] = String(session.user.id);
     }
@@ -69,7 +76,9 @@ export class ApiHandler {
         url.searchParams.set(key, value);
       });
 
-      const authHeaders = this.requireAuth ? await this.getAuthHeaders() : {};
+      const authHeaders = this.requireAuth
+        ? await this.getAuthHeaders(method)
+        : {};
       const headers = new Headers();
       const challenge = req.headers.get('x-turnstile-token');
       if (

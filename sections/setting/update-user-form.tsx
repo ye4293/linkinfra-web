@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import * as z from 'zod';
-import { getSession, signOut } from 'next-auth/react';
+import { useLocale } from '@/components/providers/locale-provider';
+import { useText } from '@/components/locale-text';
+import { signOut } from 'next-auth/react';
 import { Button } from '@/components/ui/button';
 import {
   Form,
@@ -24,9 +26,13 @@ import {
   CardTitle
 } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { UserSelf } from '@/lib/types/user';
 import { toast } from 'sonner';
-import { LogoutEverywhere, SecuritySettingsLink } from '@/components/mfa-gate';
+import {
+  ActionVerification,
+  useActionVerification,
+  LogoutEverywhere,
+  SecuritySettingsLink
+} from '@/components/mfa-gate';
 import { SystemTokenCard } from '@/sections/profile/system-token-card';
 
 const formSchema = z
@@ -47,20 +53,14 @@ const formSchema = z
     path: ['original_password']
   });
 
-interface ParamsOption extends Partial<UserSelf> {
-  password?: string;
-  original_password?: string;
-  github_id?: string;
-  google_id?: string;
-  email?: string;
-}
-
 export default function UpdateUserForm() {
   const router = useRouter();
 
-  const [session, setSession] = useState<any>(null);
+  const zh = useLocale().lang === 'zh';
+  const tr = useText();
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [userData, setUserData] = useState<Object | null>(null);
+  const formElement = React.useRef<HTMLFormElement>(null);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -75,61 +75,57 @@ export default function UpdateUserForm() {
     }
   });
 
+  const changingPassword = Boolean(form.watch('password'));
+  const verification = useActionVerification(changingPassword);
   useEffect(() => {
-    const initSession = async () => {
-      setIsLoading(true);
-      const userSession = await getSession();
-      setSession(userSession);
-    };
-    initSession();
-  }, []);
-
-  useEffect(() => {
-    if (!session) return;
-
-    const getUserDetail = async () => {
-      if (!session?.user?.id) {
-        setIsLoading(false);
-        return;
-      }
-
+    const controller = new AbortController();
+    const load = async () => {
       try {
-        const userApi = [10, 100].includes(Number(session.user.role))
-          ? `/api/user/${session.user.id}`
-          : `/api/user/self`;
-        const res = await fetch(userApi, {
-          credentials: 'include'
+        const response = await fetch('/api/user/self', {
+          cache: 'no-store',
+          signal: controller.signal
         });
-        const { data } = await res.json();
-        setUserData(data);
-
-        if (data) {
-          const formData = {
-            username: data.username || '',
-            display_name: data.display_name || '',
-            password: '',
-            original_password: '',
-            github_id: data.github_id || '',
-            google_id: data.google_id || '',
-            email: data.email || ''
-          };
-          form.reset(formData, {
-            keepDefaultValues: false
-          });
+        const { data, success } = await response.json();
+        if (!response.ok || !success || !data) {
+          if (response.status === 401)
+            await signOut({ callbackUrl: '/sign-in' });
+          if (!controller.signal.aborted) setLoadFailed(true);
+          return;
         }
-      } catch (error) {
-        console.error('Error loading user:', error);
+        if (controller.signal.aborted) return;
+        form.reset({
+          username: data.username || '',
+          display_name: data.display_name || '',
+          password: '',
+          original_password: '',
+          github_id: data.github_id || '',
+          google_id: data.google_id || '',
+          email: data.email || ''
+        });
+      } catch {
+        if (!controller.signal.aborted) setLoadFailed(true);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
-
-    getUserDetail();
-  }, [session, form]);
+    void load();
+    return () => controller.abort();
+  }, [form]);
+  if (loadFailed)
+    return (
+      <div className="mx-auto max-w-4xl space-y-3 p-6">
+        <p role="alert">
+          {zh ? '无法读取个人资料。' : 'Unable to load your profile.'}
+        </p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {zh ? '重试' : 'Retry'}
+        </Button>
+      </div>
+    );
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
         <Card className="rounded-xl border bg-card">
           <CardHeader className="pb-3">
             <div className="flex items-start gap-3">
@@ -186,57 +182,87 @@ export default function UpdateUserForm() {
   }
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
-    const params: ParamsOption = {
-      ...userData,
-      ...values
+    const params = {
+      username: values.username,
+      display_name: values.display_name,
+      password: values.password,
+      original_password: values.original_password
     };
     if (!params.password) {
       delete params.password;
       delete params.original_password;
     }
-    const res = await fetch(`/api/user/self`, {
-      method: 'PUT',
-      body: JSON.stringify(params),
-      credentials: 'include'
-    });
-    const { success, message } = await res.json();
-    if (success) {
-      if (params.password) {
-        await signOut({ callbackUrl: '/sign-in' });
+    if (params.password) {
+      if (!formElement.current || !verification.factor) return;
+      try {
+        await verification.verify(formElement.current);
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? tr(error.message) : tr('Request failed.')
+        );
         return;
       }
-      router.push('/dashboard/setting');
-      router.refresh();
-      toast.success('Updated.');
-    } else {
-      toast.error(message);
+    }
+    try {
+      const res = await fetch('/api/user/self', {
+        headers: { 'Content-Type': 'application/json' },
+        method: 'PUT',
+        body: JSON.stringify(params),
+        credentials: 'include'
+      });
+      const { success, message, error } = await res.json();
+      if (success) {
+        if (params.password) {
+          await signOut({ callbackUrl: '/sign-in' });
+          return;
+        }
+        router.push('/dashboard/profile');
+        router.refresh();
+        toast.success(zh ? '个人资料已保存。' : 'Profile updated.');
+      } else {
+        if (error?.code === 'mfa_required') verification.refresh();
+        toast.error(tr(error?.message || message || 'Request failed.'));
+      }
+    } catch {
+      toast.error(tr('Request failed.'));
     }
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
       <SecuritySettingsLink />
-      <SystemTokenCard />
-      <LogoutEverywhere />
       <Card className="rounded-xl border bg-card">
         <CardHeader className="pb-4">
-          <CardTitle className="text-lg font-semibold">Profile</CardTitle>
+          <CardTitle className="text-lg font-semibold">
+            {zh ? '个人资料' : 'Profile'}
+          </CardTitle>
           <CardDescription className="text-sm text-muted-foreground">
-            Manage your account information and login credentials.
+            {zh
+              ? '修改登录信息和显示名称，留空新密码可保留当前密码。'
+              : 'Manage your sign-in details and display name.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <form
+              ref={formElement}
+              onSubmit={form.handleSubmit(onSubmit)}
+              className="space-y-6"
+            >
               <div className="grid gap-6 sm:grid-cols-2">
                 <FormField
                   control={form.control}
                   name="username"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Username</FormLabel>
+                      <FormLabel>{zh ? '用户名' : 'Username'}</FormLabel>
                       <FormControl>
-                        <Input placeholder="Enter your username" {...field} />
+                        <Input
+                          placeholder={
+                            zh ? '请输入用户名' : 'Enter your username'
+                          }
+                          {...field}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -247,10 +273,12 @@ export default function UpdateUserForm() {
                   name="display_name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Display name</FormLabel>
+                      <FormLabel>{zh ? '显示名称' : 'Display name'}</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="Enter your display name"
+                          placeholder={
+                            zh ? '请输入显示名称' : 'Enter your display name'
+                          }
                           {...field}
                         />
                       </FormControl>
@@ -264,12 +292,16 @@ export default function UpdateUserForm() {
                 name="password"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>New password</FormLabel>
+                    <FormLabel>{zh ? '新密码' : 'New password'}</FormLabel>
                     <FormControl>
                       <Input
                         type="password"
                         autoComplete="new-password"
-                        placeholder="Leave blank to keep current password"
+                        placeholder={
+                          zh
+                            ? '不修改请留空'
+                            : 'Leave blank to keep current password'
+                        }
                         {...field}
                       />
                     </FormControl>
@@ -277,30 +309,38 @@ export default function UpdateUserForm() {
                   </FormItem>
                 )}
               />
-              {form.watch('password') ? (
+              {changingPassword ? (
                 <FormField
                   control={form.control}
                   name="original_password"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Current password</FormLabel>
+                      <FormLabel>
+                        {zh ? '当前密码' : 'Current password'}
+                      </FormLabel>
                       <FormControl>
                         <Input
                           type="password"
                           autoComplete="current-password"
-                          placeholder="Required to change your password"
+                          placeholder={
+                            zh
+                              ? '修改前请先确认当前密码'
+                              : 'Required to change your password'
+                          }
                           {...field}
                         />
                       </FormControl>
                       <p className="text-sm text-muted-foreground">
-                        If you signed up with GitHub or Google and have never
-                        set a password, contact support to verify your identity.
+                        {zh
+                          ? '仅通过 GitHub 或 Google 登录且未设密码，请联系支持人员核实身份。'
+                          : 'If you signed up with GitHub or Google and have never set a password, contact support to verify your identity.'}
                       </p>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
               ) : null}
+              {changingPassword && <ActionVerification status={verification} />}
               <div className="grid gap-6 border-t pt-6 sm:grid-cols-2">
                 <FormField
                   control={form.control}
@@ -311,7 +351,7 @@ export default function UpdateUserForm() {
                       <FormLabel>GitHub ID</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="Not linked"
+                          placeholder={zh ? '未绑定' : 'Not linked'}
                           className="bg-muted/50"
                           {...field}
                         />
@@ -329,7 +369,7 @@ export default function UpdateUserForm() {
                       <FormLabel>Google ID</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="Not linked"
+                          placeholder={zh ? '未绑定' : 'Not linked'}
                           className="bg-muted/50"
                           {...field}
                         />
@@ -344,10 +384,10 @@ export default function UpdateUserForm() {
                   disabled
                   render={({ field }) => (
                     <FormItem className="sm:col-span-2">
-                      <FormLabel>Email</FormLabel>
+                      <FormLabel>{zh ? '邮箱' : 'Email'}</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="Not linked"
+                          placeholder={zh ? '未绑定' : 'Not linked'}
                           className="bg-muted/50"
                           {...field}
                         />
@@ -363,14 +403,24 @@ export default function UpdateUserForm() {
                   variant="outline"
                   onClick={() => window.history.back()}
                 >
-                  Cancel
+                  {zh ? '取消' : 'Cancel'}
                 </Button>
-                <Button type="submit">Save changes</Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    form.formState.isSubmitting ||
+                    (changingPassword && !verification.factor)
+                  }
+                >
+                  {zh ? '保存修改' : 'Save changes'}
+                </Button>
               </div>
             </form>
           </Form>
         </CardContent>
       </Card>
+      <SystemTokenCard />
+      <LogoutEverywhere />
     </div>
   );
 }
