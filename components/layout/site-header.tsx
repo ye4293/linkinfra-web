@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { Layers3, Menu, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
+import { BrandLogo } from '@/components/brand-logo';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useSystemConfig } from '@/hooks/use-system-config';
 import { consoleHref } from '@/lib/api-key-navigation';
@@ -53,8 +54,7 @@ export function SiteHeader({
           className={s.brand}
           aria-label={`${brand} ${zh ? '首页' : 'home'}`}
         >
-          <Layers3 size={28} aria-hidden="true" />
-          <span>{brand}</span>
+          <BrandLogo name={brand} />
         </Link>
         {search}
         <nav

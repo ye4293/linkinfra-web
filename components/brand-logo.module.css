@@ -1,0 +1,23 @@
+.mark,
+.wordmark {
+  flex: none;
+  height: var(--brand-size, 26px);
+  width: auto;
+  color: #15181d;
+}
+.accent {
+  fill: #f05416;
+}
+:global(.dark) .mark,
+:global(.dark) .wordmark {
+  color: #f5f5f4;
+}
+:global(.dark) .accent {
+  fill: #ff874a;
+}
+.customName {
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

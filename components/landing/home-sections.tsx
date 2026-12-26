@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { BrandMark } from '@/components/brand-logo';
 import {
   ArrowUpRight,
   Check,
   Copy,
   Terminal,
   KeyRound,
-  Layers3,
   ShieldCheck
 } from 'lucide-react';
 import { useLocale } from '@/components/providers/locale-provider';
@@ -278,7 +278,7 @@ export function HomeFeatures() {
               <div className={s.featureVisual} aria-hidden="true">
                 {index === 0 ? (
                   <div className={s.providerDiagram}>
-                    <Layers3 size={26} />
+                    <BrandMark />
                     {['Anthropic', 'OpenAI', 'Google', 'DeepSeek'].map(
                       (provider) => (
                         <ProviderLogoMark

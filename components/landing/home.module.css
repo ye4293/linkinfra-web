@@ -1303,24 +1303,19 @@
   margin-bottom: 5px;
 }
 .brand,
-.brandMark,
 .socialLink {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 .brand {
+  gap: 0;
+  max-width: 100%;
   font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.035em;
   color: var(--ink);
   overflow-wrap: anywhere;
-}
-.brandMark {
-  background: var(--ink);
-  color: var(--paper);
-  padding: 5px;
-  border-radius: 9px;
 }
 .footerTop p {
   max-width: 240px;

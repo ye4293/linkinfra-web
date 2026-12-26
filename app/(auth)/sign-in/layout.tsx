@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { Layers } from 'lucide-react';
+import { BrandLogo } from '@/components/brand-logo';
 import type { ReactNode } from 'react';
 import { useLocale } from '@/components/providers/locale-provider';
 import { useSystemConfig } from '@/hooks/use-system-config';
 
 export default function SignInLayout({ children }: { children: ReactNode }) {
   const { systemName } = useSystemConfig();
+  const brand = systemName.trim() || 'LinkInfra';
   const { lang, setLang } = useLocale();
   return (
     <main className="relative grid min-h-dvh place-items-center bg-muted/30 px-4 py-10 sm:py-14">
@@ -18,11 +19,11 @@ export default function SignInLayout({ children }: { children: ReactNode }) {
       <div className="relative w-full min-w-0 max-w-[440px] space-y-6">
         <div className="flex items-center justify-between gap-4 px-1">
           <Link
-            className="flex min-w-0 items-center gap-2 text-xl font-bold tracking-tight"
+            aria-label={brand}
+            className="flex min-w-0 items-center text-xl font-bold tracking-tight"
             href="/"
           >
-            <Layers aria-hidden className="h-6 w-6 shrink-0 text-primary" />
-            <span className="truncate">{systemName || 'LinkInfra'}</span>
+            <BrandLogo name={brand} />
           </Link>
           <button
             type="button"

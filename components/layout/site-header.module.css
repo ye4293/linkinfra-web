@@ -22,22 +22,14 @@
   max-width: none;
 }
 .brand {
+  --brand-size: 30px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
   font-size: 23px;
   font-weight: 650;
   letter-spacing: -0.8px;
   white-space: nowrap;
-}
-.brand svg {
-  flex-shrink: 0;
-  color: #7347eb;
-}
-.brand span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .navigation {
   display: flex;
@@ -117,6 +109,7 @@
     padding: 0 20px;
   }
   .brand {
+    --brand-size: 26px;
     font-size: 20px;
   }
   .navigation {
@@ -164,10 +157,8 @@
     padding: 0 12px;
   }
   .brand {
+    --brand-size: 22px;
     font-size: 17px;
-  }
-  .brand svg {
-    width: 22px;
   }
   .console {
     padding: 10px;
@@ -186,17 +177,9 @@
   gap: 20px;
 }
 .header[data-landing] .brand {
+  --brand-size: 26px;
   font-size: 18px;
   letter-spacing: -0.6px;
-  gap: 9px;
-}
-.header[data-landing] .brand svg {
-  width: 32px;
-  height: 32px;
-  padding: 5px;
-  color: var(--paper);
-  background: var(--ink);
-  border-radius: 9px;
 }
 .header[data-landing] .navigation a {
   font-size: 14px;
@@ -276,7 +259,7 @@
   }
 }
 @container (max-width: 355px) {
-  .header[data-landing] .brand span {
+  .brand > :last-child {
     display: none;
   }
 }

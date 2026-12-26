@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { BrandLogo } from '@/components/brand-logo';
 import { useSession } from 'next-auth/react';
 import { apiKeyHref } from '@/lib/api-key-navigation';
 import { docsHref } from '@/lib/public-navigation';
 import {
   ArrowRight,
-  Layers3,
   LayoutGrid,
   Network,
   KeyRound,
@@ -209,11 +209,8 @@ export function LandingHome() {
         <div className={s.container}>
           <div className={s.footerTop}>
             <div>
-              <Link href="/" className={s.brand}>
-                <span className={s.brandMark}>
-                  <Layers3 size={23} />
-                </span>
-                {brand}
+              <Link href="/" className={s.brand} aria-label={brand}>
+                <BrandLogo name={brand} />
               </Link>
               <p>
                 {c(
