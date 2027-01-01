@@ -50,8 +50,26 @@ export function modelPrices(billing: BillingDetails | null, log?: LogStat) {
       : undefined;
   const unit = (factor?: number) =>
     input !== undefined && valid(factor) ? unitPrice(input * factor) : '—';
+  // 多模态用量的缓存也按模态结算，不能给所有输入都套用文字单价。
+  const recordedRates = billing?.token_rates;
+  const rates = Array.isArray(recordedRates)
+    ? recordedRates.filter(
+        (r) =>
+          r &&
+          typeof r.item === 'string' &&
+          /^(?:(?:Text|Audio|Image) (?:input|output)|Cached (?:text|audio|image)|Reasoning)$/.test(
+            r.item
+          ) &&
+          valid(r.tokens) &&
+          valid(r.usd_per_million)
+      )
+    : [];
   let summary = '';
-  if (input !== undefined) {
+  if (rates.length) {
+    summary = rates
+      .map((r) => r.item + ' ' + unitPrice(r.usd_per_million) + ' / 1M tokens')
+      .join(', ');
+  } else if (input !== undefined) {
     const prices = ['Input ' + unit(1) + ' / 1M tokens'];
     if (valid(billing?.completion_ratio))
       prices.push('output ' + unit(billing?.completion_ratio) + ' / 1M tokens');
@@ -64,7 +82,12 @@ export function modelPrices(billing: BillingDetails | null, log?: LogStat) {
   } else {
     summary = recordedPrice(log);
   }
-  return { metered: input !== undefined, unit, summary };
+  return {
+    metered: input !== undefined || rates.length > 0,
+    unit,
+    summary,
+    rates
+  };
 }
 
 function safePath(value?: string) {

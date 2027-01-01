@@ -87,6 +87,7 @@ export interface BillingDetails {
   model_ratio?: number;
   completion_ratio?: number;
   request?: LogRequest;
+  token_rates?: { item: string; tokens: number; usd_per_million: number }[];
   model_price?: number;
   cached_tokens?: number;
   cache_ratio?: number;

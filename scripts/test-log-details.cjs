@@ -73,6 +73,33 @@ test('仅提取精确的多模态单价，过滤旧图片计费模板', () => {
   assert.equal(logText(legacy, null).note, '');
 });
 
+test('多模态按请求当时的分项单价展示和导出，缓存使用对应模态的费率', () => {
+  const billing = {
+    billing_type: 'token',
+    model_ratio: 0.25,
+    completion_ratio: 6,
+    token_rates: [
+      { item: 'Text input', tokens: 1000, usd_per_million: 0.5 },
+      { item: 'Cached audio', tokens: 1000, usd_per_million: 0.1 },
+      { item: 'Image output', tokens: 30, usd_per_million: 23 }
+    ]
+  };
+  const summary =
+    'Text input $0.5 / 1M tokens, Cached audio $0.1 / 1M tokens, Image output $23 / 1M tokens';
+  const { rates } = modelPrices(billing);
+  assert.deepEqual(rates, billing.token_rates);
+  assert.equal(modelPrices(billing).summary, summary);
+  assert.equal(logText({ type: 2, content: summary }, billing).csv, summary);
+  assert.equal(logText({ type: 2, content: summary }, billing).note, '');
+  assert.deepEqual(
+    modelPrices({
+      ...billing,
+      token_rates: [null, { item: 'private', tokens: 1, usd_per_million: 1 }]
+    }).rates,
+    []
+  );
+});
+
 test('保留原生路径的安全选项及故障信息', () => {
   const log = {
     type: 2,

@@ -4,7 +4,13 @@ import dayjs from 'dayjs';
 import { useLocale } from '@/components/providers/locale-provider';
 import { SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { elapsed, logText, logTiming, modelPrices } from '@/lib/log-details';
+import {
+  elapsed,
+  logText,
+  logTiming,
+  modelPrices,
+  unitPrice
+} from '@/lib/log-details';
 import { retryStopLabel } from '@/lib/log-retry';
 import type { LogStat } from '@/lib/types/log';
 import { ModelLogo } from '@/sections/model-plaza/components/provider-logo';
@@ -453,9 +459,9 @@ function BillingUsage({ log, cost }: { log: LogStat; cost: string }) {
   const usage = parseUsageDetails(log);
   const other = parseLogOther(log);
   const duration = other?.billing_mode === 'duration';
-  const { unit, metered, summary } = modelPrices(billing, log);
+  const { unit, metered, summary, rates } = modelPrices(billing, log);
   const labels = getUsageDetailsLabels(ld);
-  const extras = Object.entries(usage || {}).filter(
+  const extras = Object.entries(rates.length ? {} : usage || {}).filter(
     ([key, count]) =>
       count != null &&
       count > 0 &&
@@ -471,17 +477,23 @@ function BillingUsage({ log, cost }: { log: LogStat; cost: string }) {
         'cache_write_tokens'
       ].includes(key)
   );
-  const rows: [string, number, string][] = [
-    [zh ? '输入合计（含缓存）' : 'Input incl. cache', tokens.totalInput, ''],
-    [zh ? '未缓存输入' : 'Uncached input', tokens.uncachedInput, unit(1)]
-  ];
-  if (tokens.cacheRead)
+  const rows: [string, number, string][] = rates.length
+    ? rates.map((r) => [r.item, r.tokens, unitPrice(r.usd_per_million)])
+    : [
+        [
+          zh ? '输入合计（含缓存）' : 'Input incl. cache',
+          tokens.totalInput,
+          ''
+        ],
+        [zh ? '未缓存输入' : 'Uncached input', tokens.uncachedInput, unit(1)]
+      ];
+  if (!rates.length && tokens.cacheRead)
     rows.push([
       zh ? '缓存读取' : 'Cache read',
       tokens.cacheRead,
       unit(billing?.claude_cache_read_ratio ?? billing?.cache_ratio)
     ]);
-  if (tokens.cacheWrite) {
+  if (!rates.length && tokens.cacheWrite) {
     const write = zh ? '缓存写入' : 'Cache write';
     const five = usage?.claude_cache_creation_5_m_tokens;
     const hour = usage?.claude_cache_creation_1_h_tokens;
@@ -526,18 +538,19 @@ function BillingUsage({ log, cost }: { log: LogStat; cost: string }) {
         ]);
     }
   }
-  rows.push([
-    zh ? '输出' : 'Output',
-    tokens.completion,
-    unit(billing?.completion_ratio)
-  ]);
+  if (!rates.length)
+    rows.push([
+      zh ? '输出' : 'Output',
+      tokens.completion,
+      unit(billing?.completion_ratio)
+    ]);
   return (
     <div className="space-y-5 text-sm">
       {duration ? (
         <DurationBilling other={other} quota={log.quota} />
       ) : (
         <>
-          {summary && (
+          {summary && !rates.length && (
             <div className="space-y-2 rounded-xl border bg-muted/20 p-4">
               <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 {ld.modelPrice}
@@ -565,7 +578,7 @@ function BillingUsage({ log, cost }: { log: LogStat; cost: string }) {
                   key={label}
                   className={
                     'border-t ' +
-                    (!i || i === rows.length - 1
+                    (rates.length || !i || i === rows.length - 1
                       ? 'font-medium'
                       : 'text-muted-foreground [&>td:first-child]:pl-3')
                   }
