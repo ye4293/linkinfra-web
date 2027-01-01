@@ -1,4 +1,5 @@
 'use client';
+import { retryStopLabel } from '@/lib/log-retry';
 import { csvCell, collectLogs } from '@/lib/log-export';
 import { toast } from 'sonner';
 import { DurationBilling } from '../duration-billing';
@@ -93,6 +94,10 @@ function LogDetails({ log, admin }: { log: LogStat; admin: boolean }) {
   const billingDetails = parseBillingDetails(log);
   const channelIds = admin ? parseAdminInfo(log) : null;
   const retryHistory = admin ? parseRetryHistory(log) : null;
+  const stopLabel = retryStopLabel(
+    retryHistory?.[retryHistory.length - 1]?.stop_reason,
+    zh
+  );
   const labels = getUsageDetailsLabels(ld);
 
   const getUsageEntries = (details: UsageDetails | null) => {
@@ -297,6 +302,14 @@ function LogDetails({ log, admin }: { log: LogStat; admin: boolean }) {
                   s
                 </span>
               </div>
+              {stopLabel && (
+                <p className="rounded-md bg-muted/50 px-3 py-2 text-xs">
+                  <span className="mr-2 text-muted-foreground">
+                    {zh ? '停止原因' : 'Stop reason'}
+                  </span>
+                  {stopLabel}
+                </p>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="text-muted-foreground">

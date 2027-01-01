@@ -323,6 +323,7 @@ export interface RetryAttempt {
   duration?: number;
   error?: string;
   status?: number;
+  stop_reason?: string;
 }
 
 // 解析结构化的重试历史（管理员视图）；普通用户接口已被服务端剥离，永远返回 null
