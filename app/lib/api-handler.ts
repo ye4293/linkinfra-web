@@ -112,6 +112,11 @@ export class ApiHandler {
       if (this.requireAuth || isMetrics || this.noStore || method !== 'GET')
         fetchOptions.cache = 'no-store';
 
+      const logList =
+        method === 'GET' &&
+        (this.endpoint === '/api/log' || this.endpoint === '/api/log/self');
+      if (logList) fetchOptions.signal = req.signal;
+
       // 只对非 GET 请求处理请求体
       if (method !== 'GET') {
         const contentType = req.headers.get('content-type');
@@ -156,6 +161,9 @@ export class ApiHandler {
         );
       }
 
+      // 日志列表包含嵌套的长字符串，直接转发 JSON 流，保留私有、禁止缓存的响应头。
+      if (logList)
+        return new Response(response.body, { headers: responseHeaders });
       const data = await response.json();
       return new Response(JSON.stringify(data), {
         status: 200,

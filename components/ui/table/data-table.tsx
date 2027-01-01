@@ -45,7 +45,8 @@ import { DataTableViewOptions } from './data-table-column-toggle';
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
-  totalItems: number;
+  totalItems: number | null;
+  hasMore?: boolean;
   onSelectionChange?: (selectedRows: TData[]) => void;
   resetSelection?: boolean;
   currentPage?: number;
@@ -68,6 +69,7 @@ export function DataTable<TData, TValue>({
   columns,
   data,
   totalItems,
+  hasMore,
   onSelectionChange,
   resetSelection,
   currentPage: externalCurrentPage,
@@ -108,8 +110,11 @@ export function DataTable<TData, TValue>({
 
   // 使用totalItems计算页数，支持服务端分页 - 使用useMemo优化计算
   const pageCount = useMemo(
-    () => Math.ceil(totalItems / pageSize),
-    [totalItems, pageSize]
+    () =>
+      totalItems === null
+        ? currentPage + (hasMore ? 1 : 0)
+        : Math.ceil(totalItems / pageSize),
+    [totalItems, pageSize, currentPage, hasMore]
   );
 
   const pagination: PaginationState = useMemo(
@@ -382,7 +387,14 @@ export function DataTable<TData, TValue>({
             </Select>
           </div>
           <div className="text-xs text-muted-foreground sm:text-sm">
-            {data.length > 0 ? (
+            {totalItems === null ? (
+              data.length ? (
+                <span>
+                  {(currentPage - 1) * pageSize + 1}-
+                  {(currentPage - 1) * pageSize + data.length}
+                </span>
+              ) : null
+            ) : data.length > 0 ? (
               <span>
                 {(currentPage - 1) * pageSize + 1}-
                 {Math.min(currentPage * pageSize, totalItems || data.length)} /{' '}
@@ -396,10 +408,12 @@ export function DataTable<TData, TValue>({
 
         <div className="flex items-center justify-between gap-2 sm:justify-end">
           <span className="text-xs text-muted-foreground sm:hidden">
-            {tr('Page {page} of {count}', {
-              page: currentPage,
-              count: pageCount || 1
-            })}
+            {totalItems === null
+              ? currentPage
+              : tr('Page {page} of {count}', {
+                  page: currentPage,
+                  count: pageCount || 1
+                })}
           </span>
           <div className="flex items-center gap-1">
             <Button
@@ -428,10 +442,12 @@ export function DataTable<TData, TValue>({
             </Button>
 
             <span className="hidden text-xs font-medium sm:block sm:px-2">
-              {tr('Page {page} of {count}', {
-                page: currentPage,
-                count: pageCount || 1
-              })}
+              {totalItems === null
+                ? currentPage
+                : tr('Page {page} of {count}', {
+                    page: currentPage,
+                    count: pageCount || 1
+                  })}
             </span>
 
             <Button
@@ -453,7 +469,7 @@ export function DataTable<TData, TValue>({
               onClick={useCallback(() => {
                 setCurrentPage(pageCount);
               }, [setCurrentPage, pageCount])}
-              disabled={currentPage >= pageCount}
+              disabled={totalItems === null || currentPage >= pageCount}
               aria-label={tr('Last page')}
             >
               <DoubleArrowRightIcon className="h-4 w-4" />

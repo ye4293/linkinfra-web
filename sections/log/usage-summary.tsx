@@ -1,70 +1,74 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { Activity, Coins, Gauge } from 'lucide-react';
 import request from '@/app/lib/clientFetch';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { UsageMetricsResult } from '@/lib/types/dashboard';
+import type { UsageMetrics, UsageMetricsResult } from '@/lib/types/dashboard';
 import { renderQuota } from '@/utils/render';
 
 const isAdmin = (role: unknown) => [10, 100].includes(Number(role));
 
 export default function UsageSummary() {
   const { data: session, status } = useSession();
-  const [metrics, setMetrics] = useState({
-    rpm: 0,
-    tpm: 0,
-    today_spend: 0
-  });
+  const [metrics, setMetrics] = useState<UsageMetrics | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const loadMetrics = useCallback(async () => {
-    if (status !== 'authenticated') return;
-    try {
-      const endpoint = isAdmin(session?.user?.role)
-        ? '/api/dashboard/usage-metrics'
-        : '/api/dashboard/usage-metrics/self';
-      const response = (await request.get(
-        endpoint
-      )) as unknown as UsageMetricsResult;
-      if (response?.success && response.data) {
-        setMetrics({
-          rpm: response.data.rpm || 0,
-          tpm: response.data.tpm || 0,
-          today_spend: response.data.today_spend || 0
-        });
-      }
-    } catch (error) {
-      console.error('Failed to load usage summary:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [session?.user?.role, status]);
+  const userId = session?.user?.id;
+  const admin = isAdmin(session?.user?.role);
 
   useEffect(() => {
-    loadMetrics();
-    const timer = window.setInterval(loadMetrics, 30000);
-    return () => window.clearInterval(timer);
-  }, [loadMetrics]);
+    if (status !== 'authenticated' || !userId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setMetrics(null);
+    const endpoint = admin
+      ? '/api/dashboard/usage-metrics'
+      : '/api/dashboard/usage-metrics/self';
+    const loadMetrics = async () => {
+      if (signal.aborted) return;
+      try {
+        const response = await request.get<unknown, UsageMetricsResult>(
+          endpoint,
+          { signal, timeout: 10000 }
+        );
+        if (!signal.aborted && response?.success && response.data) {
+          setMetrics(response.data);
+        }
+      } catch {
+        // 超时保留上次统计，首次失败用占位符，不能把未获取的消费显示成零。
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    };
+    void Promise.resolve().then(loadMetrics);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadMetrics();
+    }, 30000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [admin, status, userId]);
 
   const cards = [
     {
       title: 'RPM',
-      value: metrics.rpm.toLocaleString(),
+      value: metrics?.rpm?.toLocaleString() ?? '—',
       description: 'Requests in the last 60 seconds',
       icon: Gauge
     },
     {
       title: 'TPM',
-      value: metrics.tpm.toLocaleString(),
+      value: metrics?.tpm?.toLocaleString() ?? '—',
       description: 'Tokens in the last 60 seconds',
       icon: Activity
     },
     {
       title: "Today's Spend",
-      value: renderQuota(metrics.today_spend),
+      value: metrics ? renderQuota(metrics.today_spend) : '—',
       description: 'From 00:00 to now',
       icon: Coins
     }

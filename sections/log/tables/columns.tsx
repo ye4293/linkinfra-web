@@ -1,5 +1,6 @@
 'use client';
 import dayjs from 'dayjs';
+import { logTiming, type LogRequest } from '@/lib/log-details';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -85,20 +86,20 @@ export interface BillingDetails {
   billing_type: 'token' | 'fixed_price';
   model_ratio?: number;
   completion_ratio?: number;
-  group_ratio?: number;
+  request?: LogRequest;
   model_price?: number;
   cached_tokens?: number;
   cache_ratio?: number;
   cache_write_tokens?: number;
+  create_cache_ratio?: number;
+  cache_write_tokens_1h?: number;
+  cache_write_tokens_12h?: number;
+  create_cache_ratio_1h?: number;
+  create_cache_ratio_12h?: number;
   // Claude 原生三档缓存倍率（相对于输入价格）
   claude_cache_5m_ratio?: number;
   claude_cache_1h_ratio?: number;
   claude_cache_read_ratio?: number;
-  // 折扣分量（从 v2 起新增）
-  tier_ratio?: number; // 纯等级折扣
-  channel_discount?: number; // 渠道折扣
-  billing_tag_discount?: number; // 命中的计费标签折扣倍率
-  billing_tag?: string; // 命中的计费标签（仅管理员可见）
   // 多 Key 渠道
   is_multi_key?: boolean;
   key_index?: number;
@@ -163,14 +164,6 @@ export const parseBillingDetails = (row: LogStat): BillingDetails | null => {
   if (parsed) {
     const details = parsed.billing_details || parsed.billingDetails;
     if (details && typeof details === 'object' && 'billing_type' in details) {
-      // 旧账单只有命中标签的折扣才属于标签折扣。
-      if (
-        details.billing_tag &&
-        details.billing_tag_discount === undefined &&
-        typeof details.user_channel_ratio === 'number'
-      ) {
-        return { ...details, billing_tag_discount: details.user_channel_ratio };
-      }
       return details as BillingDetails;
     }
   }
@@ -252,15 +245,15 @@ export const parseLogOther = (row: LogStat): Record<string, any> | null => {
     return null;
   }
 
-  // 尝试 JSON 解析（兼容 new-api 格式）
-  try {
-    const parsed = JSON.parse(other);
-    if (typeof parsed === 'object' && parsed !== null) {
+  // 常用的分号格式直接解析，避免每行都触发 JSON 异常。
+  if (other.trimStart().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(other);
       otherParseCache.set(row, parsed);
       return parsed;
+    } catch {
+      // 兼容分号分隔的混合格式。
     }
-  } catch {
-    // 非 JSON，走分号分隔解析
   }
 
   // ezlinkai 分号分隔格式解析
@@ -386,9 +379,9 @@ const processQuota = (quota: number) => {
   return `$${parseFloat(processedQuota)}`;
 };
 
-export const getTokenSpeedValue = (
-  log: Pick<LogStat, 'speed' | 'completion_tokens' | 'duration'>
-) => {
+export const getTokenSpeedValue = (log: LogStat) => {
+  const { speed } = logTiming(log, parseBillingDetails(log)?.request);
+  if (speed) return speed;
   if (
     typeof log.speed === 'number' &&
     Number.isFinite(log.speed) &&
@@ -404,11 +397,9 @@ export const getTokenSpeedValue = (
   return 0;
 };
 
-export const formatTokenSpeed = (
-  log: Pick<LogStat, 'speed' | 'completion_tokens' | 'duration'>
-) => {
+export const formatTokenSpeed = (log: LogStat) => {
   const speed = getTokenSpeedValue(log);
-  return speed > 0 ? `${speed.toFixed(2)} t/s` : '-';
+  return speed > 0 ? `${speed.toFixed(1)} tok/s` : '-';
 };
 
 // 颜色档位常量
@@ -620,14 +611,14 @@ const TimingCell = ({ log }: { log: LogStat }) => {
   // 数据库里的 is_stream 可能是 1/0
   const isStream = (log.is_stream as any) === 1 || log.is_stream === true;
   const firstToken =
-    typeof log.first_word_latency === 'number' ? log.first_word_latency : 0;
+    logTiming(log, parseBillingDetails(log)?.request).first ?? 0;
   const speedValue = getTokenSpeedValue(log);
 
   if (duration <= 0 && !isStream && speedValue <= 0) {
     return <div className="text-muted-foreground">-</div>;
   }
 
-  const formattedSpeed = formatTokenSpeed(log);
+  const formattedSpeed = speedValue.toFixed(1) + ' tok/s';
   return (
     <div className="space-y-1 text-left tabular-nums">
       <div className="flex items-center gap-2 font-medium">
@@ -801,13 +792,15 @@ export const columns: ColumnDef<LogStat>[] = [
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="outline">
-                    <ModelLogo
-                      name={modelName}
-                      provider={row.original.source || modelName}
-                    />
-                    {truncateStr(modelName, 40)}
-                  </Badge>
+                  <div className="inline-flex">
+                    <Badge variant="outline">
+                      <ModelLogo
+                        name={modelName}
+                        provider={row.original.source || modelName}
+                      />
+                      {truncateStr(modelName, 40)}
+                    </Badge>
+                  </div>
                 </TooltipTrigger>
                 <TooltipContent>
                   <p>{modelName}</p>
