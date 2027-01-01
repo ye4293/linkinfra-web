@@ -16,6 +16,8 @@ import {
 import { toast } from 'sonner';
 import { AlertModal } from '@/components/modal/alert-modal';
 import { useLocale } from '@/components/providers/locale-provider';
+import { testChannel, type ChannelTestResult } from '@/lib/channel-test';
+import { TestFailureDialog } from './test-failure';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -64,6 +66,7 @@ export function CellAction({
     null
   );
   const [busy, setBusy] = useState<'test' | 'confirm' | null>(null);
+  const [failure, setFailure] = useState<ChannelTestResult | null>(null);
   const { id, name } = channel;
   const test = zh ? '测试渠道' : 'Test channel';
   const edit = zh ? '编辑渠道' : 'Edit channel';
@@ -99,11 +102,18 @@ export function CellAction({
         toast.success(zh ? '操作成功' : 'Done');
         setConfirm(null);
       } else {
-        const result = await channelRequest('/test/' + id, 'POST', {});
-        const time =
-          typeof result.time === 'number' ? result.time.toFixed(2) + ' s' : '';
+        const result = await testChannel(id);
+        if (!result.success) {
+          setFailure(result);
+          return;
+        }
         toast.success(
-          [name, zh ? '测试通过' : 'Test passed', result.model, time]
+          [
+            name,
+            zh ? '测试通过' : 'Test passed',
+            result.model,
+            result.time.toFixed(2) + ' s'
+          ]
             .filter(Boolean)
             .join(' · ')
         );
@@ -193,6 +203,13 @@ export function CellAction({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {failure && (
+        <TestFailureDialog
+          channel={name}
+          result={failure}
+          onClose={() => setFailure(null)}
+        />
+      )}
       {confirm && (
         <AlertModal
           isOpen

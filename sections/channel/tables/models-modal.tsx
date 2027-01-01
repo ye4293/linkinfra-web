@@ -9,6 +9,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { useLocale } from '@/components/providers/locale-provider';
 import { Channel } from '@/lib/types/channel';
+import { testChannel, type ChannelTestResult } from '@/lib/channel-test';
+import { TestFailureDialog } from './test-failure';
 import { useEffect, useState, useMemo } from 'react';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
@@ -51,19 +53,49 @@ type Model = {
   owned_by: string;
   created_at: number;
   responseTime?: number; // 响应时间（秒）
+  failure?: ChannelTestResult;
   testStatus?: 'testing' | 'success' | 'failed' | 'idle'; // 测试状态
 };
+
+function FailureSummary({
+  result,
+  onDetails
+}: {
+  result: ChannelTestResult;
+  onDetails: (result: ChannelTestResult) => void;
+}) {
+  const zh = useLocale().lang === 'zh';
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      onClick={() => onDetails(result)}
+      className="mt-1 flex w-full items-start gap-2 text-left text-xs leading-5 text-red-700 dark:text-red-300"
+    >
+      <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">
+        {result.message}
+      </span>
+      <span className="shrink-0 font-medium underline underline-offset-2">
+        {zh ? '详情' : 'Details'}
+      </span>
+    </button>
+  );
+}
 
 // 移动端模型行组件 - 简洁的表格行样式
 const MobileModelRow = ({
   model,
   isSelected,
   onSelect,
+  onDetails,
+  batchTesting,
   onTest
 }: {
   model: Model;
   isSelected: boolean;
   onSelect: (checked: boolean) => void;
+  onDetails: (result: ChannelTestResult) => void;
+  batchTesting: boolean;
   onTest: () => void;
 }) => {
   const zh = useLocale().lang === 'zh';
@@ -103,7 +135,7 @@ const MobileModelRow = ({
 
   return (
     <div
-      className={`flex items-center gap-3 border-b px-4 py-3 last:border-0 ${
+      className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3 last:border-0 ${
         isSelected ? 'bg-muted/50' : ''
       }`}
     >
@@ -116,7 +148,7 @@ const MobileModelRow = ({
         <div className="truncate text-sm font-medium">{model.name}</div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>{model.owned_by}</span>
-          {model.responseTime && (
+          {model.responseTime !== undefined && (
             <span className="font-mono">{model.responseTime.toFixed(2)}s</span>
           )}
         </div>
@@ -130,12 +162,15 @@ const MobileModelRow = ({
             e.stopPropagation();
             onTest();
           }}
-          disabled={model.testStatus === 'testing'}
+          disabled={batchTesting || model.testStatus === 'testing'}
           className="h-7 px-2 text-xs"
         >
           {zh ? '测试' : 'Test'}
         </Button>
       </div>
+      {model.failure && (
+        <FailureSummary result={model.failure} onDetails={onDetails} />
+      )}
     </div>
   );
 };
@@ -147,6 +182,8 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
 }) => {
   const zh = useLocale().lang === 'zh';
   const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState<ChannelTestResult | null>(null);
+  const [batchTesting, setBatchTesting] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
   const [search, setSearch] = useState('');
   const [selectedModels, setSelectedModels] = useState<Model[]>([]);
@@ -194,69 +231,48 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
     setModels((prev) =>
       prev.map((m) =>
         m.id === modelName
-          ? { ...m, testStatus: 'testing', responseTime: undefined }
+          ? {
+              ...m,
+              testStatus: 'testing',
+              responseTime: undefined,
+              failure: undefined
+            }
           : m
       )
     );
-
-    const startTime = Date.now();
-    try {
-      const res = await fetch(`/api/channel/test/${channel.id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: modelName })
-      });
-
-      const endTime = Date.now();
-      const localTime = (endTime - startTime) / 1000;
-
-      if (!res.ok) throw new Error(res.statusText);
-      const result = await res.json();
-
-      const serverTime =
-        typeof result.time === 'number' ? result.time : localTime;
-
-      if (result.success) {
-        setModels((prev) =>
-          prev.map((m) =>
-            m.id === modelName
-              ? { ...m, testStatus: 'success', responseTime: serverTime }
-              : m
-          )
-        );
-        toast.success(
-          zh
-            ? modelName + ' 测试通过'
-            : result.message || `Model ${modelName} passed.`
-        );
-      } else {
-        throw new Error(result.message);
-      }
-    } catch (error: any) {
-      setModels((prev) =>
-        prev.map((m) =>
-          m.id === modelName
-            ? {
-                ...m,
-                testStatus: 'failed',
-                responseTime: (Date.now() - startTime) / 1000
-              }
-            : m
-        )
-      );
-      toast.error(error.message || `Model ${modelName} failed.`);
-    }
+    const result = await testChannel(channel.id!, modelName);
+    setModels((prev) =>
+      prev.map((m) =>
+        m.id === modelName
+          ? {
+              ...m,
+              testStatus: result.success ? 'success' : 'failed',
+              responseTime: result.time,
+              failure: result.success ? undefined : result
+            }
+          : m
+      )
+    );
+    return result.success;
   };
 
   const onBatchTest = async () => {
-    if (selectedModels.length === 0) return;
-    toast.info(
-      zh
-        ? '开始测试 ' + selectedModels.length + ' 个模型'
-        : `Starting batch test for ${selectedModels.length} models...`
-    );
-    for (const model of selectedModels) {
-      await testModel(model.id);
+    if (selectedModels.length === 0 || batchTesting) return;
+    setBatchTesting(true);
+    let failed = 0;
+    try {
+      for (const model of selectedModels) {
+        if (!(await testModel(model.id))) failed++;
+      }
+      const total = selectedModels.length;
+      const showResult = failed ? toast.error : toast.success;
+      showResult(
+        zh
+          ? `测试完成，${total - failed} 个通过，${failed} 个失败`
+          : `Tests complete · ${total - failed} passed · ${failed} failed`
+      );
+    } finally {
+      setBatchTesting(false);
     }
   };
 
@@ -461,6 +477,8 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                     model={model}
                     isSelected={selectedModels.some((m) => m.id === model.id)}
                     onSelect={(checked) => handleSelectModel(model, checked)}
+                    onDetails={setFailure}
+                    batchTesting={batchTesting}
                     onTest={() => testModel(model.id)}
                   />
                 ))}
@@ -468,7 +486,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
 
               {/* Desktop Table View */}
               <div className="hidden flex-col sm:flex">
-                <Table>
+                <Table className="table-fixed">
                   <TableHeader className="sticky top-0 z-10 bg-background shadow-sm">
                     <TableRow>
                       <TableHead className="w-[40px] text-center">
@@ -500,10 +518,18 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                           />
                         </TableCell>
                         <TableCell>
-                          <div className="font-medium">{model.name}</div>
+                          <div className="font-medium [overflow-wrap:anywhere]">
+                            {model.name}
+                          </div>
                           <div className="text-xs text-muted-foreground">
                             {model.owned_by}
                           </div>
+                          {model.failure && (
+                            <FailureSummary
+                              result={model.failure}
+                              onDetails={setFailure}
+                            />
+                          )}
                         </TableCell>
                         <TableCell className="text-center">
                           {model.testStatus === 'testing' ? (
@@ -534,7 +560,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                           )}
                         </TableCell>
                         <TableCell className="text-center font-mono text-sm">
-                          {model.responseTime
+                          {model.responseTime !== undefined
                             ? `${model.responseTime.toFixed(2)}s`
                             : '-'}
                         </TableCell>
@@ -543,7 +569,9 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                             variant="ghost"
                             size="sm"
                             onClick={() => testModel(model.id)}
-                            disabled={model.testStatus === 'testing'}
+                            disabled={
+                              batchTesting || model.testStatus === 'testing'
+                            }
                           >
                             {zh ? '测试' : 'Test'}
                           </Button>
@@ -586,7 +614,13 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
 
           <div className="flex items-center gap-2">
             {selectedModels.length > 0 && (
-              <Button onClick={onBatchTest} className="h-9 px-4">
+              <Button
+                disabled={
+                  batchTesting || models.some((m) => m.testStatus === 'testing')
+                }
+                onClick={onBatchTest}
+                className="h-9 px-4"
+              >
                 <Play className="mr-2 h-4 w-4" />
                 {zh ? '测试' : 'Test'} ({selectedModels.length})
               </Button>
@@ -596,6 +630,13 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
             </Button>
           </div>
         </div>
+        {failure && (
+          <TestFailureDialog
+            channel={channel.name}
+            result={failure}
+            onClose={() => setFailure(null)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
